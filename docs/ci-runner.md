@@ -10,6 +10,7 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 | `release.yml` | "Run workflow" on `main` (sets the tag `x.y.z`) | `ubuntu-latest` | job container `node:24-bookworm` (ships `curl` and `git`), cache server; secret `RELEASE_TOKEN` |
 | `integration.yml` | every pull request and push to `main` (the test steps only on changes to `src/`, `tests/`, `scripts/dev-nextcloud/`, `scripts/ci/`, `vitest.*.config.ts`, `package*.json` or the test workflows, `scripts/ci/affects-tests.sh`), manual | **`docker-host`** | Docker with Compose, see below |
 | `nightly.yml` | daily 01:00 UTC, but only if `main` changed since the night before in something the tests depend on (as `integration.yml`); the night from Wednesday to Thursday always; manual | `ubuntu-latest` (check) and **`docker-host`** | as `integration.yml` |
+| `factory-go.yml` | label `factory:go` set on an issue by the owner ([ADR 0033](adr/0033-factory-go-label-triggers-paperclip.md)) | `ubuntu-latest` | job container `node:24-bookworm`; secrets `PAPERCLIP_GO_URL` and `PAPERCLIP_GO_TOKEN`; the runner must reach `factory.home.msc.wtf` |
 
 ## `ubuntu-latest` (job container)
 

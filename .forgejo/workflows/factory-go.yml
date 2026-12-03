@@ -1,0 +1,40 @@
+name: factory-go
+
+# Planet Express (Paperclip software factory): the label `factory:go` on an issue releases it for
+# the factory (ADR 0033). Only the owner may give the go. Then this workflow calls the Paperclip
+# routine of this project, which creates a task for the coordinator. Other labels, other users and
+# labels on pull requests trigger nothing.
+on:
+  issues:
+    types: [labeled]
+
+jobs:
+  go:
+    if: github.event.label.name == 'factory:go' && github.event.sender.login == 'martin'
+    runs-on: ubuntu-latest
+    # Node and curl come with the image; JSON is built with node (no jq in the image).
+    container: node:24-bookworm
+    steps:
+      - name: Fire the Paperclip routine
+        env:
+          GO_URL: ${{ secrets.PAPERCLIP_GO_URL }}
+          GO_TOKEN: ${{ secrets.PAPERCLIP_GO_TOKEN }}
+          # Issue values only through env, never inline in the script (injection).
+          ISSUE_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+        run: |
+          if [ -z "$GO_URL" ] || [ -z "$GO_TOKEN" ]; then
+            echo "Secrets PAPERCLIP_GO_URL and PAPERCLIP_GO_TOKEN are missing in this repo" >&2
+            exit 1
+          fi
+          body="$(node -e 'const e = process.env; console.log(JSON.stringify({
+            repo: e.ISSUE_REPO, number: e.ISSUE_NUMBER, title: e.ISSUE_TITLE, url: e.ISSUE_URL }))')"
+          status="$(curl -sS -o /tmp/response.json -w '%{http_code}' -X POST "$GO_URL" \
+            -H "Authorization: Bearer $GO_TOKEN" -H 'Content-Type: application/json' --data "$body")"
+          echo "Paperclip answered HTTP $status"
+          if [ "$status" != "202" ]; then
+            cat /tmp/response.json >&2
+            exit 1
+          fi
