@@ -3,7 +3,7 @@ import { asAttachmentId, asCollectiveId, asPageId, asTagId } from '../api/types'
 import type { AttachmentId, CollectiveId, PageId, TagId } from '../api/types';
 import { isRecord } from '../util/isRecord';
 
-export const STATE_SCHEMA_VERSION = 1;
+export const STATE_SCHEMA_VERSION = 2;
 
 /** remoteMtime value meaning "remote version not confirmed": the next run must GET the page and compare hashes. */
 export const UNCONFIRMED_REMOTE_MTIME = -1;
@@ -21,7 +21,10 @@ export interface AttachmentState {
 	name: string;
 	etag: string;
 	localPath: string;
+	/** sha256 of the bytes both sides held ('' = unknown). While `conflictPath` is set: hash of the server bytes last stored in that copy. */
 	hash: string;
+	/** Path of the latest conflict copy of this attachment (ADR 0034), or null if it has none. */
+	conflictPath: string | null;
 }
 
 export interface PageState {
@@ -54,8 +57,9 @@ export interface PageState {
 	conflictPath: string | null;
 	/**
 	 * Attachments of the page that both sides held at the last sync (M8, ADR 0021). `etag`: ETag of the server file ('' = not
-	 * transferred yet, retried next run). `hash`: sha256 of the bytes both sides held ('' = unknown). `localPath`: where the
-	 * file lies in the vault. `id`: attachment id, 0 = unknown (resolved by name when needed).
+	 * transferred yet, retried next run). `hash`: sha256 of the bytes both sides held ('' = unknown), for a conflict copy the
+	 * hash of the server bytes last stored there. `localPath`: where the file lies in the vault. `conflictPath`: path of the
+	 * attachment's latest conflict copy or null (ADR 0034). `id`: attachment id, 0 = unknown (resolved by name when needed).
 	 */
 	attachments: AttachmentState[];
 	lastSyncedAt: number;
@@ -68,7 +72,7 @@ export interface CollectiveState {
 }
 
 export interface SyncState {
-	schemaVersion: 1;
+	schemaVersion: 2;
 	serverUrl: string;
 	/** Nextcloud user id (WebDAV), from GET /ocs/v2.php/cloud/user. */
 	user: string;
@@ -86,17 +90,36 @@ const PAGE_KEYS = [
 	'pageId', 'collectiveId', 'localPath', 'localMtime', 'remoteFilePath', 'remoteFileName', 'parentId', 'remoteEtag',
 	'remoteMtime', 'remoteSize', 'baseHash', 'metaHash', 'status', 'conflictPath', 'attachments', 'lastSyncedAt',
 ];
-const ATTACHMENT_KEYS = ['id', 'name', 'etag', 'localPath', 'hash'];
+const ATTACHMENT_KEYS = ['id', 'name', 'etag', 'localPath', 'hash', 'conflictPath'];
 const TAG_KEYS = ['id', 'name', 'color'];
 
 export function emptyState(serverUrl: string, user: string): SyncState {
 	return { schemaVersion: STATE_SCHEMA_VERSION, serverUrl, user, collectives: {}, pages: {}, tags: {} };
 }
 
+/**
+ * Brings persisted JSON to the current schema (ADR 0034): a valid version-1 state is widened to version 2 by giving
+ * every attachment `conflictPath: null`; all other data is taken over unchanged, and a `conflictPath` already present is
+ * kept. Unknown versions → null.
+ */
+function migrateRawState(raw: unknown): Record<string, unknown> | null {
+	if (!isRecord(raw) || !isInt(raw.schemaVersion)) return null;
+	if (raw.schemaVersion === STATE_SCHEMA_VERSION) return raw;
+	if (raw.schemaVersion !== 1 || !isRecord(raw.pages)) return null;
+	const pages: Record<string, unknown> = {};
+	for (const [key, page] of Object.entries(raw.pages)) {
+		if (!isRecord(page) || !Array.isArray(page.attachments)) return null;
+		const attachments: unknown[] = page.attachments;
+		pages[key] = { ...page, attachments: attachments.map((item) => (isRecord(item) ? { conflictPath: null, ...item } : item)) };
+	}
+	return { ...raw, schemaVersion: STATE_SCHEMA_VERSION, pages };
+}
+
 /** Strict validation of persisted JSON; anything unexpected (incl. other schemaVersion) → null. */
 export function parseSyncState(raw: unknown): SyncState | null {
-	if (!isRecord(raw) || !hasExactKeys(raw, STATE_KEYS)) return null;
-	const { schemaVersion, serverUrl, user, collectives, pages, tags } = raw;
+	const current = migrateRawState(raw);
+	if (current === null || !hasExactKeys(current, STATE_KEYS)) return null;
+	const { schemaVersion, serverUrl, user, collectives, pages, tags } = current;
 	if (schemaVersion !== STATE_SCHEMA_VERSION || !isText(serverUrl) || !isText(user)) return null;
 	const parsedCollectives = parseRecord(collectives, parseCollectiveState, (key, value) => String(value.collectiveId) === key);
 	const parsedPages = parseRecord(pages, parsePageState, (key, value) => String(value.pageId) === key);
@@ -189,9 +212,10 @@ function parseCollectiveState(raw: unknown): CollectiveState | null {
 
 function parseAttachment(raw: unknown): AttachmentState | null {
 	if (!isRecord(raw) || !hasExactKeys(raw, ATTACHMENT_KEYS)) return null;
-	const { id, name, etag, localPath, hash } = raw;
+	const { id, name, etag, localPath, hash, conflictPath } = raw;
 	if (!isInt(id) || !isText(name) || !isText(etag) || !isText(localPath) || !isText(hash)) return null;
-	return { id: asAttachmentId(id), name, etag, localPath, hash };
+	if (conflictPath !== null && !isText(conflictPath)) return null;
+	return { id: asAttachmentId(id), name, etag, localPath, hash, conflictPath };
 }
 
 function parsePageState(raw: unknown): PageState | null {

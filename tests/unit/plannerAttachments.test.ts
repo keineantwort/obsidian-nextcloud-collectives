@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { asAttachmentId } from '../../src/api/types';
 import { baseState, opsOf, planFor } from '../fakes/plannerFixtures';
 
-const ATTACHMENT = { id: asAttachmentId(5), name: 'bild.png', etag: '"a"', localPath: 'Coll/_attachments/Seite/bild.png', hash: 'h' };
+const ATTACHMENT = { id: asAttachmentId(5), name: 'bild.png', etag: '"a"', localPath: 'Coll/_attachments/Seite/bild.png', hash: 'h', conflictPath: null };
 
 describe('planSync: attachments', () => {
 	it('plans nothing for a page without attachments in the state', () => {
