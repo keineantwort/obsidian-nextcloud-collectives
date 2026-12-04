@@ -76,6 +76,7 @@ Dateien über [Größter Anhang (MB)](settings.md#größter-anhang-mb) (Standard
 ### Änderungen und Löschen
 
 - Ändert sich ein Anhang auf dem Server und hast du ihn im Vault nicht geändert, wird die Datei im Vault ersetzt. Hast du ihn geändert, bleibt deine Datei, und die Datei des Servers wird als Konfliktkopie daneben gelegt.
+- Ändert sich die Server-Datei erneut, bevor du dich um die Kopie gekümmert hast, aktualisiert das Plugin die Kopie an ihrem Platz; der Name behält die Uhrzeit des ersten Konflikts. Hast du die Kopie bearbeitet, verschoben oder gelöscht, lässt das Plugin sie in Ruhe und legt eine weitere Kopie an.
 - Änderst du einen vorhandenen Anhang im Vault, wird die Änderung **nicht** hochgeladen.
 - Wird ein Anhang auf dem Server gelöscht, kommt die Datei im Vault in den Papierkorb, aber nur, wenn du sie nicht geändert hast, und nicht, wenn [Auf dem Server gelöschte Seiten](settings.md#auf-dem-server-gelöschte-seiten) auf „Datei behalten“ steht.
 - Löschst du einen Anhang im Vault und keine Notiz bettet ihn mehr ein, kommt er auch auf dem Server in den Collectives-Papierkorb (Einstellung [Anhänge auf dem Server löschen](settings.md#anhänge-auf-dem-server-löschen), Standard an). Bettet die Notiz ihn noch ein, wird er erneut heruntergeladen.

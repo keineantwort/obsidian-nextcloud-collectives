@@ -37,3 +37,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0031](0031-declarative-settings-definitions.md) | Settings as declarative definitions for the settings search, classic rendering as fallback for Obsidian < 1.13 | accepted |
 | [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted |
 | [0033](0033-factory-go-label-triggers-paperclip.md) | The label `factory:go` hands an issue to the Paperclip factory (owner only) | accepted |
+| [0034](0034-attachment-conflict-copy-update-and-state-v2.md) | Update attachment conflict copies in place, sync state schema version 2 | accepted |

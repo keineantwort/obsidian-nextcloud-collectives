@@ -76,6 +76,7 @@ Files larger than [Largest attachment (MB)](settings.md#largest-attachment-mb) (
 ### Changes and deletions
 
 - If an attachment changes on the server and you did not change it in the vault, the vault file is replaced. If you changed it, your file stays and the server's file is saved next to it as a conflict copy.
+- If the server file changes again before you dealt with that copy, the plugin updates the copy in place; the name keeps the time of the first conflict. If you edited, moved or deleted the copy, the plugin leaves it alone and creates a further copy.
 - If you change an existing attachment in the vault, the change is **not** uploaded.
 - If an attachment is deleted on the server, the vault file goes to the trash, but only if you did not change it, and not if [Pages deleted on the server](settings.md#pages-deleted-on-the-server) is set to keep files.
 - If you delete an attachment in the vault and no note embeds it any more, it is also moved to the Collectives trash on the server (setting [Delete attachments on the server](settings.md#delete-attachments-on-the-server), default on). If the note still embeds it, it is downloaded again.
