@@ -10,7 +10,7 @@ import { executeSync } from '../../src/sync/executor';
 import type { ExecutorDeps } from '../../src/sync/executor';
 import type { SyncOp, SyncPlan } from '../../src/sync/planner';
 import { emptyState } from '../../src/sync/state';
-import { ServerError } from '../../src/util/errors';
+import { NotFoundError, ServerError } from '../../src/util/errors';
 import { sha256HexBytes } from '../../src/util/hash';
 import { Logger } from '../../src/util/logger';
 import { FakeAttachmentDav, bytes, textOf } from '../fakes/fakeAttachments';
@@ -318,6 +318,114 @@ describe('attachments: conflict copies', () => {
 		expect(await h.text('Privat/geheim.png')).toBe('PNG-ALT');
 		expect(await h.text(COPY)).toBe('PNG-2');
 		expect(h.state().attachments[0]?.conflictPath).toBe(COPY);
+	});
+
+	it('keeps the name with its first timestamp and logs created then updated when the clock has moved on', async () => {
+		const h = await conflicted();
+		h.deps.now = () => new Date(2026, 9, 21, 8, 15);
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+
+		const result = await h.idle();
+
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(COPY)).toBe('PNG-3');
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+		expect(h.vault.listFiles().map((file) => file.path).filter((path) => path.includes('Konflikt'))).toEqual([COPY]);
+		expect(h.state().attachments[0]).toMatchObject({ conflictPath: COPY, hash: await sha256HexBytes(bytes('PNG-3')) });
+		expect(
+			h.deps.log.entries()
+				.filter((entry) => entry.message === 'Attachment conflict copy created' || entry.message === 'Attachment conflict copy updated')
+				.map((entry) => ({ message: entry.message, path: entry.data?.path })),
+		).toEqual([
+			{ message: 'Attachment conflict copy created', path: COPY },
+			{ message: 'Attachment conflict copy updated', path: COPY },
+		]);
+	});
+
+	it('never writes into the recorded copy when its verification read fails', async () => {
+		const h = await conflicted();
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+		const readBinary = h.vault.readBinary.bind(h.vault);
+		h.vault.readBinary = async (path: string) => {
+			if (path === COPY) throw new Error('read failed');
+			return readBinary(path);
+		};
+
+		await h.idle();
+		h.vault.readBinary = readBinary;
+
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+	});
+
+	it('creates a further copy when the recorded copy is gone at the read, and does not write into it', async () => {
+		const h = await conflicted();
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+		const readBinary = h.vault.readBinary.bind(h.vault);
+		h.vault.readBinary = async (path: string) => {
+			if (path === COPY) throw new NotFoundError('Vault file not found');
+			return readBinary(path);
+		};
+
+		const result = await h.idle();
+		h.vault.readBinary = readBinary;
+
+		const further = `${FOLDER}/bild (Konflikt 2026-10-17 1200) (2).png`;
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(further)).toBe('PNG-3');
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(h.state().attachments[0]?.conflictPath).toBe(further);
+	});
+
+	it('never writes into a recorded copy path that escapes the collective folder with ..; the server bytes get a new copy', async () => {
+		const h = await pulledPage();
+		const unsafe = 'Coll/../Privat/geheim.png';
+		h.vault.seedBinary(unsafe, bytes('PNG-ALT'));
+		const rec = h.state().attachments[0];
+		if (rec === undefined) throw new Error('no attachment');
+		h.deps.state.pages['10'] = {
+			...h.state(),
+			attachments: [{ ...rec, conflictPath: unsafe, hash: await sha256HexBytes(bytes('PNG-ALT')) }],
+		};
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-2');
+
+		const result = await h.idle();
+
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(unsafe)).toBe('PNG-ALT');
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(h.state().attachments[0]?.conflictPath).toBe(COPY);
+	});
+
+	it('leaves the recorded copy alone when the changed server file is above the size limit', async () => {
+		const h = await conflicted();
+		h.options.maxBytes = 4;
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+		h.att.calls.length = 0;
+
+		const result = await h.idle();
+
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(0);
+		expect(h.att.count('GET')).toBe(0);
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+		expect(h.state().attachments[0]).toMatchObject({ conflictPath: COPY, hash: await sha256HexBytes(bytes('PNG-2')) });
+	});
+
+	it('keeps the local file and the conflict copy when the server deletes the attachment of an open conflict', async () => {
+		const h = await conflicted();
+		h.att.remove(REMOTE_FOLDER, 'bild.png');
+
+		const result = await h.idle();
+
+		expect(result.failed).toBe(0);
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(h.state().attachments).toEqual([]);
 	});
 });
 
