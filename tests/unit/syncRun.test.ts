@@ -545,7 +545,7 @@ describe('runSync: refusals and errors', () => {
 					metaHash: 'm',
 					status: 'synced',
 					conflictPath: null,
-					attachments: [{ id: asAttachmentId(1), name: 'a.png', etag: 'e', localPath: 'x', hash: 'h' }],
+					attachments: [{ id: asAttachmentId(1), name: 'a.png', etag: 'e', localPath: 'x', hash: 'h', conflictPath: null }],
 					lastSyncedAt: 1,
 				} satisfies PageState,
 			},

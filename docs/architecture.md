@@ -285,12 +285,12 @@ Per page:
 | `remoteEtag`, `remoteMtime`, `remoteSize` | remote version. `remoteMtime = -1`: version unconfirmed (ETag from the same second, or the plugin's own `PUT`); the next run reads via `GET` and compares hashes ([ADR 0017](adr/0017-push-etag-confirmation-and-conflict-resolution.md)). After every own write (including OCS rename/move) the remote version is only stored via `unconfirmedRemote(etag)` |
 | `baseHash` | SHA-256 of the **remote format** of the content at the last sync (after link conversion, without `nc_*` frontmatter). For `conflict`/`collision`: hash of the remote version of the latest conflict copy |
 | `metaHash` | hash of emoji and tags |
-| `attachments` | list `{ id, name, etag, localPath, hash }`; `etag: ''` = not transferred yet ([ADR 0021](adr/0021-attachments-embeds-index-and-reconciliation.md)) |
+| `attachments` | list `{ id, name, etag, localPath, hash, conflictPath }`; `etag: ''` = not transferred yet ([ADR 0021](adr/0021-attachments-embeds-index-and-reconciliation.md)); `conflictPath`: path of the attachment's latest conflict copy or null, and `hash` is then the hash of the server bytes last stored in that copy ([ADR 0034](adr/0034-attachment-conflict-copy-update-and-state-v2.md)) |
 | `lastSyncedAt` | timestamp |
 | `localMtime` | mtime of the local file after the plugin's last write, or before reading the uploaded text; a difference marks a candidate for a local change. `-1`: local file unchecked (e.g. after "Keep local") |
 | `status`, `conflictPath` | `synced` / `conflict` / `collision` and path of the latest conflict copy. `conflict`: the file carries its `nc_page_id`, both sides differ (`baseHash = ''` if the base is unknown). `collision`: the target path was taken by a user file without `nc_page_id`; `localPath` is that file's path |
 
-In addition: `schemaVersion`, `serverUrl`, `user` (user ID, 4.1), per collective `{ collectiveId, name, localFolder }`, and a tag cache per collective.
+In addition: `schemaVersion` (2; a valid version-1 state is widened on load, every attachment gets `conflictPath: null`, all other data is kept ([ADR 0034](adr/0034-attachment-conflict-copy-update-and-state-v2.md))), `serverUrl`, `user` (user ID, 4.1), per collective `{ collectiveId, name, localFolder }`, and a tag cache per collective.
 
 Important: `baseHash` is computed on the converted remote format. Otherwise link conversion would produce a phantom change on every run (ping-pong).
 
@@ -392,6 +392,7 @@ Vault events triggered by the plugin itself must not trigger a new sync: paths a
 - Further strategies as a setting: `preferLocal`, `preferRemote` (they overwrite the other side without asking; pages already in conflict still need a decision).
 - The status bar shows the number of open conflicts.
 - If the server version changes again while a page is in `conflict`/`collision`, the existing conflict copy is updated with it (same file name); a copy the user edited or deleted is kept, and a new copy is created then. The conflict dialog refuses a choice made against an older server version (`expectedBaseHash`) ([ADR 0027](adr/0027-update-existing-conflict-copy.md)).
+- Attachment conflict copies (`name (Conflict …).png`) follow the same rule: a further server change updates the recorded copy of the attachment (same path, the name keeps the time of the first conflict) while it still holds exactly the server bytes last stored in it; a copy the user edited or deleted is kept, and a new copy is created then ([ADR 0027](adr/0027-update-existing-conflict-copy.md), [ADR 0034](adr/0034-attachment-conflict-copy-update-and-state-v2.md)).
 
 ## 9. Links and attachments
 
@@ -441,6 +442,7 @@ The conversion is pure (`src/mapping/links.ts`) and uses a `LinkIndex` built per
 - ETags of attachments via `PROPFIND` (the OCS list contains none).
 - An attachment deleted locally and no longer referenced → deleted remotely (setting, default on). Maximum file size as a setting (default 20 MB); larger files are neither uploaded nor downloaded.
 - One step per page after the content (`executorAttachments.ts`) reconciles the folder `.attachments.{id}` via `PROPFIND` (ETag). Embeds (`![[…]]`, `![](…)`) ⇄ `![name](.attachments.{id}/name)` go through the index in `links.ts`/`attachments.ts`. Local changes to existing attachments are not uploaded ([ADR 0021](adr/0021-attachments-embeds-index-and-reconciliation.md)).
+- A locally changed attachment whose server file changed too keeps its place; the server bytes are saved next to it as a conflict copy (`name (Conflict …).ext`, not synced). A further server change updates that copy in place while it still holds exactly the bytes last stored there (the name keeps the time of the first conflict); a copy the user edited or deleted is kept, and a new copy is created then. The recorded copy of a page's attachment is its `conflictPath` in the state (8, [ADR 0034](adr/0034-attachment-conflict-copy-update-and-state-v2.md)); old copies are never inferred or deleted.
 
 ## 10. Authentication and settings
 

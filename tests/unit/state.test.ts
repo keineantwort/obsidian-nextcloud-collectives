@@ -28,7 +28,7 @@ function pageState(id: number, over: Partial<PageState> = {}): PageState {
 		metaHash: `meta-${id}`,
 		status: 'synced',
 		conflictPath: null,
-		attachments: [{ id: asAttachmentId(7), name: 'bild.png', etag: 'a-etag', localPath: 'Handbuch/.attachments.10/bild.png', hash: 'h' }],
+		attachments: [{ id: asAttachmentId(7), name: 'bild.png', etag: 'a-etag', localPath: 'Handbuch/.attachments.10/bild.png', hash: 'h', conflictPath: null }],
 		lastSyncedAt: 1792138999000,
 		...over,
 	};
@@ -37,7 +37,7 @@ function pageState(id: number, over: Partial<PageState> = {}): PageState {
 /** A complete, valid state with two pages, one collective and one tag cache entry. */
 function validState(): SyncState {
 	return {
-		schemaVersion: 1,
+		schemaVersion: 2,
 		serverUrl: SERVER,
 		user: 'alice',
 		collectives: { '1': { collectiveId: asCollectiveId(1), name: 'Handbuch', localFolder: 'Handbuch' } },
@@ -54,9 +54,9 @@ function mutated(mutate: (raw: Record<string, unknown>) => void): unknown {
 }
 
 describe('emptyState', () => {
-	it('creates a version-1 state with the given server and user and no collectives, pages or tags', () => {
+	it('creates a state with the current schema version and the given server and user and no collectives, pages or tags', () => {
 		expect(emptyState(SERVER, 'alice')).toEqual({
-			schemaVersion: 1,
+			schemaVersion: 2,
 			serverUrl: SERVER,
 			user: 'alice',
 			collectives: {},
@@ -78,7 +78,7 @@ describe('parseSyncState', () => {
 	});
 
 	it('returns null for another schemaVersion', () => {
-		expect(parseSyncState(mutated((raw) => { raw.schemaVersion = 2; }))).toBeNull();
+		expect(parseSyncState(mutated((raw) => { raw.schemaVersion = 3; }))).toBeNull();
 	});
 
 	it('returns null when a required page field is missing', () => {
@@ -98,6 +98,52 @@ describe('parseSyncState', () => {
 
 	it.each([null, 'text', 42, []])('returns null for a non-object value (%j)', (raw) => {
 		expect(parseSyncState(raw)).toBeNull();
+	});
+});
+
+/** The valid state as JSON in the version-1 format: attachments without `conflictPath`. */
+function version1State(): unknown {
+	const raw = JSON.parse(JSON.stringify(validState())) as Record<string, unknown>;
+	raw.schemaVersion = 1;
+	const pages = raw.pages as Record<string, Record<string, unknown>>;
+	for (const page of Object.values(pages)) {
+		for (const item of page.attachments as Record<string, unknown>[]) delete item.conflictPath;
+	}
+	return raw;
+}
+
+describe('parseSyncState: schema migration from version 1', () => {
+	it('widens a valid version-1 state: every attachment gets conflictPath: null, all other data is kept', () => {
+		expect(parseSyncState(version1State())).toEqual(validState());
+	});
+
+	it('does not treat a valid version-1 state as starting without state', () => {
+		const parsed = parseSyncState(version1State());
+		expect(parsed).not.toBeNull();
+		expect(parsed?.schemaVersion).toBe(2);
+		expect(parsed?.pages['10']?.attachments[0]?.conflictPath).toBeNull();
+		expect(parsed?.pages['10']?.attachments[0]?.hash).toBe('h');
+		expect(parsed?.pages['92']?.conflictPath).toBe('Handbuch/Handbuch (Konflikt 2026-10-16 1430).md');
+	});
+
+	it('keeps a conflictPath that a version-1 attachment already has', () => {
+		const raw = version1State() as Record<string, unknown>;
+		const attachments = (raw.pages as Record<string, Record<string, unknown>>)['10']?.attachments as Record<string, unknown>[];
+		attachments[0]!.conflictPath = 'Handbuch/.attachments.10/bild (Konflikt 2026-10-16 1430).png';
+
+		expect(parseSyncState(raw)?.pages['10']?.attachments[0]?.conflictPath).toBe('Handbuch/.attachments.10/bild (Konflikt 2026-10-16 1430).png');
+	});
+
+	it('returns null for version 1 with an attachment carrying unknown keys', () => {
+		const raw = version1State() as Record<string, unknown>;
+		const attachments = (raw.pages as Record<string, Record<string, unknown>>)['10']?.attachments as Record<string, unknown>[];
+		attachments[0]!.bogus = 'x';
+
+		expect(parseSyncState(raw)).toBeNull();
+	});
+
+	it('returns null for another schemaVersion', () => {
+		expect(parseSyncState(mutated((raw) => { raw.schemaVersion = 0; }))).toBeNull();
 	});
 });
 
