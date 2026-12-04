@@ -289,6 +289,34 @@ describe('attachments: conflict copies', () => {
 		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
 	});
 
+	it('keeps the copy when the verification read fails and saves the server bytes in a further copy', async () => {
+		const h = await conflicted();
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+		const readBinary = h.vault.readBinary.bind(h.vault);
+		h.vault.readBinary = async (path: string) => {
+			if (path === COPY) {
+				h.vault.readBinary = readBinary;
+				throw new Error('simulated read failure');
+			}
+			return readBinary(path);
+		};
+
+		const result = await h.idle();
+
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(COPY)).toBe('PNG-2');
+		const further = `${FOLDER}/bild (Konflikt 2026-10-17 1200) (2).png`;
+		expect(await h.text(further)).toBe('PNG-3');
+		expect(h.state().attachments[0]).toMatchObject({
+			conflictPath: further,
+			hash: await sha256HexBytes(bytes('PNG-3')),
+		});
+		const log = h.deps.log.entries();
+		expect(log.some((entry) => entry.message === 'Attachment conflict copy unreadable, keeping it' && entry.data?.path === COPY)).toBe(true);
+		expect(log.some((entry) => entry.message === 'Attachment conflict copy created' && entry.data?.path === further)).toBe(true);
+	});
+
 	it('forgets the recorded copy when the vault file adopts the server bytes and leaves the old copy alone', async () => {
 		const h = await conflicted();
 		h.vault.userEditBinary(`${FOLDER}/bild.png`, bytes('PNG-3'));
