@@ -371,7 +371,7 @@ describe('attachments: conflict copies', () => {
 		]);
 	});
 
-	it('never writes into the recorded copy when its verification read fails', async () => {
+	it('never writes into the recorded copy when its verification read fails; the server bytes get a further copy', async () => {
 		const h = await conflicted();
 		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
 		const readBinary = h.vault.readBinary.bind(h.vault);
@@ -380,10 +380,14 @@ describe('attachments: conflict copies', () => {
 			return readBinary(path);
 		};
 
-		await h.idle();
+		const result = await h.idle();
 		h.vault.readBinary = readBinary;
 
+		const further = `${FOLDER}/bild (Konflikt 2026-10-17 1200) (2).png`;
+		expect(result.failed).toBe(0);
+		expect(result.conflicts).toBe(1);
 		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(await h.text(further)).toBe('PNG-3');
 		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
 	});
 
