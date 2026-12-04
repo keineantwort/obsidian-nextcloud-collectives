@@ -291,8 +291,8 @@ async function saveConflictBytes(run: PageRun, rec: AttachmentState | undefined,
 
 /**
  * Writes `data` into the recorded conflict copy of `rec`. Returns its path, or null if there is none to update: no copy is
- * recorded, the file is gone or lies outside the uploadable area, or it no longer holds exactly the last stored server
- * bytes (the user edited it, or changed it while it was checked). Nothing is written then, so no user data is lost.
+ * recorded, the file is gone or lies outside the uploadable area, its bytes cannot be verified (the read failed, the hash
+ * differs because the user edited it, or it changed while it was checked). Nothing is written then, so no user data is lost.
  */
 async function updateConflictCopy(run: PageRun, rec: AttachmentState | undefined, data: ArrayBuffer): Promise<string | null> {
 	const { deps } = run;
@@ -304,8 +304,10 @@ async function updateConflictCopy(run: PageRun, rec: AttachmentState | undefined
 	try {
 		current = await deps.vault.readBinary(copyPath);
 	} catch (err) {
+		// Gone, or not verifiable for any other reason: the copy stays as it is and a new one is created (ADR 0034).
 		if (err instanceof NotFoundError) return null;
-		throw err;
+		deps.log.info('Attachment conflict copy unreadable, keeping it', { pageId: run.pageId, path: copyPath, ...errorLogFields(err) });
+		return null;
 	}
 	if ((await sha256HexBytes(current)) !== rec.hash) {
 		deps.log.info('Attachment conflict copy edited, keeping it', { pageId: run.pageId, path: copyPath });
