@@ -130,3 +130,21 @@ describe('stable hashes with heading anchors', () => {
 		expect(await sha256Hex(linksToRemote(note, from(101)))).toBe(await sha256Hex(canonicalRemote(remote, from(101))));
 	});
 });
+
+describe('two heading texts with the same slug base (architecture §9.2)', () => {
+	const pairIndex = new LinkIndex([
+		target(98, { title: 'Prozesse', remotePath: 'Prozesse/Readme.md', localPath: 'Handbuch/Prozesse/Prozesse.md', headings: ['A B', 'A-B'] }),
+		target(101, { title: 'Onboarding', remotePath: 'Onboarding.md', localPath: 'Handbuch/Onboarding.md' }),
+	]);
+	const fromPair = (id: number): LinkContext => ({ index: pairIndex, sourceId: asPageId(id) });
+
+	it('maps the first of the pair, under exact and separator-insensitive lookup alike', () => {
+		expect(linksToLocal('[Prozesse](Prozesse/Readme.md?fileId=98#h-a-b)', fromPair(101))).toBe('[[Handbuch/Prozesse/Prozesse#A B]]');
+		expect(linksToRemote('[[Handbuch/Prozesse/Prozesse#A B]]', fromPair(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#h-a-b)');
+	});
+
+	it('keeps the anchor of the later heading, whose wikilink spelling a lookup could take for the first', () => {
+		expect(linksToLocal('[Prozesse](Prozesse/Readme.md?fileId=98#h-a-b--1)', fromPair(101))).toBe('[[Handbuch/Prozesse/Prozesse#h-a-b--1]]');
+		expect(linksToRemote('[[Handbuch/Prozesse/Prozesse#A-B]]', fromPair(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#A-B)');
+	});
+});
