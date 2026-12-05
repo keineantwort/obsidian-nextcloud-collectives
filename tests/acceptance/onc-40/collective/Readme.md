@@ -1,0 +1,1 @@
+Landing page of the test collective of the PR preview (ONC-40). It comes from `tests/acceptance/onc-40/collective/Readme.md`.
