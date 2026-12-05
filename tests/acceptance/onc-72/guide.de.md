@@ -5,8 +5,8 @@ dessen gespeicherte Versionsnummern (ETags) von einem komprimierenden Proxy abge
 während eine echte gleichzeitige Änderung beide Versionen behält. Die Vorschau hat keinen komprimierenden Proxy, kann
 die Reproduktion mit schwachen ETags also nicht allein beweisen: die automatisierten Tests decken diese Eingabe ab, und
 die Prüfung am betroffenen Vault (Schritt 5) ist die Bestätigung in der Praxis. Die Links stehen im Kommentar
-„PR preview: ready“ des Pull Requests. Nextcloud: Benutzer `alice`, Passwort `local-alice-pw` (Admin: `admin` /
-`local-admin-pw`), die Wegwerf-Konten aus `scripts/dev-nextcloud/.env.example`.
+„PR preview: ready“ des Pull Requests. Nextcloud: die Wegwerf-Konten aus `scripts/dev-nextcloud/.env.example`
+(`alice`, Admin `admin`; die Passwörter stehen in dieser Datei).
 
 ## Ausgangszustand
 

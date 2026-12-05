@@ -4,8 +4,8 @@ What this checks: an edited note reaches the server without a spurious "412" and
 whose stored version numbers (ETags) came back weakened (`W/"…"`) from a compressing proxy — while a real concurrent
 change still keeps both versions. The preview has no compressing proxy, so it cannot prove the weak-ETag reproduction by
 itself: the automated tests cover that input, and the affected-vault check (step 5) is the real-world confirmation. The
-links are in the "PR preview: ready" comment of the pull request. Nextcloud: user `alice`, password
-`local-alice-pw` (admin: `admin` / `local-admin-pw`), the throwaway accounts of `scripts/dev-nextcloud/.env.example`.
+links are in the "PR preview: ready" comment of the pull request. Nextcloud: the throwaway accounts of
+`scripts/dev-nextcloud/.env.example` (`alice`, admin `admin`; the passwords are in that file).
 
 ## Starting state
 
