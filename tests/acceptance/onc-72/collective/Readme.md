@@ -1,0 +1,1 @@
+Landing page of the test collective of the PR preview (ONC-72). It comes from `tests/acceptance/onc-72/collective/Readme.md`.
