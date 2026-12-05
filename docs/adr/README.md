@@ -38,3 +38,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted |
 | [0033](0033-factory-go-label-triggers-paperclip.md) | The label `factory:go` hands an issue to the Paperclip factory (owner only) | accepted |
 | [0034](0034-attachment-conflict-copy-update-and-state-v2.md) | Update attachment conflict copies in place, sync state schema version 2 | accepted |
+| [0035](0035-pr-preview-with-manual-acceptance.md) | PR preview with manual acceptance: Obsidian in the browser, test Nextcloud and test case per pull request | accepted |

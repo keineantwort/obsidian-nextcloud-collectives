@@ -212,12 +212,15 @@ tests/
   setup/domParser.ts      DOMParser from jsdom for unit and integration tests (Node has none)
   fixtures/m0/            recorded, anonymised API responses
   integration/            against the Docker Nextcloud, incl. performance.test.ts (500 pages)
+  acceptance/onc-<nr>/    test cases for manual acceptance in the PR preview: vault/, collective/, guide.en.md, guide.de.md
 scripts/
   dev-nextcloud/          docker compose test server with Collectives (several Nextcloud versions)
   ci/affects-tests.sh     whether a change affects the integration tests (integration.yml, nightly.yml)
   check-release.mjs       release consistency check (versions, CHANGELOG.md section)
   release-notes.mjs       release description from CHANGELOG.md for release.yml
   ci/wait-for-checks.mjs  release.yml waits for the checks of the commit
+  preview/                PR preview (preview.yml): Compose stack, deploy/teardown/cleanup (preview.mjs),
+                          pure helpers (lib.mjs), Obsidian setup over DevTools (configure-obsidian.mjs)
 docs/
   architecture.md         this document
   adr/                    architecture decision records
@@ -510,6 +513,7 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Fixtures | real API responses and page contents, anonymised (`tests/fixtures/m0/`) | yes |
 | Integration | `scripts/dev-nextcloud/docker-compose.yml` (Nextcloud + Collectives + Teams/Circles), tests for the API client and end-to-end sync with an in-memory vault fake (`tests/integration/`) | yes; in CI the current Nextcloud major version and `latest` on every pull request and merge (`integration.yml`), the two versions before and the performance test nightly (`nightly.yml`) ([ADR 0023](adr/0023-release-version-check-log-and-ci.md), [ADR 0024](adr/0024-integration-tests-split-pr-and-nightly.md)) |
 | Performance | `tests/integration/performance.test.ts`: 500 pages, idle sync < 5 s on a LAN (`npm run test:perf`) | nightly |
+| Acceptance | test case per change with a visible effect (`tests/acceptance/onc-<nr>/`: vault, collective, guide EN/DE), checked by the owner in the PR preview: Obsidian in the browser with the PR build, a test Nextcloud and the build files for a phone (`preview.yml`, [ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)) | for every pull request with a visible effect (`AGENTS.md`, "Manual acceptance") |
 | Manual | checklist `docs/manual-test.md`: desktop macOS, iOS, Android; offline editing; concurrent editing in the browser | before every release |
 
 Integration tests never run against production servers. The permission cases (a member, not an admin, may neither rename nor delete a collective) are covered by unit tests only, because the test server has a single user.
