@@ -1,0 +1,91 @@
+name: Preview
+
+# PR preview with manual acceptance (ONC-69, ADR 0035): for every pull request from this repository, a running preview
+# on the runner dev-docker (192.168.6.138, LAN/VPN only): Obsidian in the browser with the PR build, a test Nextcloud
+# with Collectives, the build files for a phone, and the test cases the pull request adds or changes
+# (tests/acceptance/onc-<nr>/). A comment on the pull request carries the links; every run updates that one comment.
+#
+# - opened, reopened, synchronize: waits for the check "CI / build-and-test (pull_request)" of the head commit, then
+#   deploys from scratch (scripts/preview/preview.mjs deploy). Red build or unhealthy environment: nothing stays
+#   deployed, the comment names the error and links this run.
+# - closed (merged or not): deletes the containers and volumes of the pull request, the comment says so.
+# - nightly and by hand: deletes every preview whose pull request is no longer open.
+# The preview is not a required check (docs/release.md), so it never blocks a merge. Pull requests from forks get no
+# preview. Ports follow from the PR number: Obsidian 10000+nr (HTTPS, self-signed), Nextcloud 11000+nr, files 12000+nr.
+# Runner requirements: docs/ci-runner.md.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
+  schedule:
+    # 02:30 UTC, after the nightly tests.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+# One run per pull request at a time: a new push or the close replaces a deployment that is still going.
+concurrency:
+  group: preview-${{ github.event.pull_request.number || 'cleanup' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # LAN address of the runner host; the links in the comment point there. Repository variable, default dev-docker.
+  PREVIEW_HOST: ${{ vars.PREVIEW_HOST || '192.168.6.138' }}
+  API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+  REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+
+jobs:
+  deploy:
+    name: Deploy
+    if: >-
+      github.event_name == 'pull_request' && github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    # Host runner without a job container: Node 24, git, curl, Docker with Compose (docs/ci-runner.md).
+    runs-on: dev-docker
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The head commit itself (not the merge with the base): exactly the build the pull request shows.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Fetch the base branch
+        run: git fetch -q origin "${{ github.base_ref }}"
+
+      - name: Deploy the preview
+        env:
+          TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: origin/${{ github.base_ref }}
+        run: node scripts/preview/preview.mjs deploy
+
+  teardown:
+    name: Remove
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: dev-docker
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove the preview
+        env:
+          TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/preview/preview.mjs teardown
+
+  cleanup:
+    name: Remove orphaned previews
+    if: github.event_name != 'pull_request'
+    runs-on: dev-docker
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove previews without an open pull request
+        env:
+          TOKEN: ${{ github.token }}
+        run: node scripts/preview/preview.mjs cleanup
