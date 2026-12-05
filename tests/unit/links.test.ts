@@ -11,7 +11,12 @@ function target(id: number, over: Partial<LinkTarget> & Pick<LinkTarget, 'title'
 const pages: LinkTarget[] = [
 	target(97, { title: 'Handbuch', remotePath: 'Readme.md', localPath: 'Handbuch/Handbuch.md', landing: true }),
 	target(98, { title: 'Prozesse', remotePath: 'Prozesse/Readme.md', localPath: 'Handbuch/Prozesse/Prozesse.md' }),
-	target(100, { title: 'Urlaub', remotePath: 'Prozesse/Urlaub.md', localPath: 'Handbuch/Prozesse/Urlaub.md' }),
+	target(100, {
+		title: 'Urlaub',
+		remotePath: 'Prozesse/Urlaub.md',
+		localPath: 'Handbuch/Prozesse/Urlaub.md',
+		headings: ['Überblick zur Größe', 'Antrag stellen', 'Antrag: stellen?', 'Größe & Umfang!'],
+	}),
 	target(101, { title: 'Onboarding', remotePath: 'Onboarding.md', localPath: 'Handbuch/Onboarding.md' }),
 	target(102, { title: 'Reisen & Spesen (neu)', remotePath: 'Reisen & Spesen (neu).md', localPath: 'Handbuch/Reisen & Spesen (neu).md' }),
 	target(200, { title: 'Wiki', remotePath: 'Readme.md', localPath: 'Wiki/Wiki.md', collectiveId: asCollectiveId(2), collectiveSlug: 'Team Wiki', landing: true, slug: 'Wiki' }),
@@ -108,8 +113,8 @@ describe('linksToRemote', () => {
 		expect(linksToRemote('[[Prozesse/Urlaub]]', from(101))).toBe('[Urlaub](Prozesse/Urlaub.md?fileId=100)');
 	});
 
-	it('takes the heading over', () => {
-		expect(linksToRemote('[[Urlaub#Antrag stellen]]', from(101))).toBe('[Urlaub](Prozesse/Urlaub.md?fileId=100#Antrag%20stellen)');
+	it('maps the heading to the server anchor of the target page', () => {
+		expect(linksToRemote('[[Urlaub#Antrag stellen]]', from(101))).toBe('[Urlaub](Prozesse/Urlaub.md?fileId=100#h-antrag-stellen)');
 	});
 
 	it('encodes characters a Markdown destination cannot hold', () => {
@@ -149,7 +154,7 @@ describe('linksToRemote', () => {
 describe('round trip (architecture §9.3)', () => {
 	const remoteFixtures = [
 		'[Urlaub](Prozesse/Urlaub.md?fileId=100)',
-		'[freie Tage](Prozesse/Urlaub.md?fileId=100#Antrag%20stellen)',
+		'[freie Tage](Prozesse/Urlaub.md?fileId=100#h-antrag-stellen)',
 		'[Reisen & Spesen (neu)](Reisen%20%26%20Spesen%20%28neu%29.md?fileId=102)',
 		'[Server](/apps/collectives/Team%20Wiki-2/Server-201)',
 		'[Wiki](/apps/collectives/Team%20Wiki-2)',

@@ -35,6 +35,7 @@ export function buildLinkIndex(
 				title: page.title,
 				remotePath: page.filePath === '' ? page.fileName : `${page.filePath}/${page.fileName}`,
 				localPath: located ?? paths.targets.get(page.id)?.path ?? null,
+				collectivePath: page.collectivePath,
 			});
 		}
 	}

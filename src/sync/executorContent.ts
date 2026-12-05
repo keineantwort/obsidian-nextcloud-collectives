@@ -11,6 +11,7 @@ import { ConflictError } from '../util/errors';
 import { decideContent } from './decide';
 import type { ConflictStrategy, ContentAction } from './decide';
 import type { ExecutorDeps, VaultWriter } from './executorDeps';
+import { supplyHeadings } from './headings';
 import { decideMeta, pushLocalMeta } from './executorMeta';
 import type { LocalMeta, PushedMeta } from './executorMeta';
 import { livePage } from './executorScratch';
@@ -86,6 +87,7 @@ async function writeConflictCopy(deps: ExecutorDeps, pageId: PageId, path: strin
 async function refreshConflictCopy(deps: ExecutorDeps, s: PageState, pageId: PageId, remoteContent: string): Promise<string | null> {
 	if (s.status === 'synced' || s.conflictPath === null || !deps.vault.exists(s.conflictPath)) return null;
 	const current = await deps.vault.read(s.conflictPath);
+	await supplyHeadings(current, 'local', linkContext(deps, pageId), deps);
 	const held = toRemote(current, linkContext(deps, pageId));
 	// Unchanged = exactly the text the plugin writes for the server version of the base. toRemote alone drops nc_* and
 	// tags lines, so a metadata conflict copy or a tag edit would otherwise count as unchanged.
@@ -112,6 +114,7 @@ export function requireMtime(vault: VaultWriter, path: string): number {
 /** GET of a remote page. The state may store the page timestamp as remoteMtime only if the ETag is confirmed. */
 export async function fetchPage(deps: ExecutorDeps, page: PageInfo): Promise<Fetched> {
 	const file = await deps.webdav.get(remotePagePath(livePage(deps, page)));
+	await supplyHeadings(file.content, 'remote', linkContext(deps, page.id), deps);
 	const confirmed = isEtagConfirmed(file);
 	return {
 		content: file.content,
@@ -123,9 +126,10 @@ export async function fetchPage(deps: ExecutorDeps, page: PageInfo): Promise<Fet
 }
 
 /** Reads the local text of a page for a content decision. The mtime is taken before the read (a later edit stays detectable). */
-export async function readLocal(vault: VaultWriter, path: string, links?: LinkContext): Promise<LocalText> {
-	const mtimeBefore = requireMtime(vault, path);
-	const text = await vault.read(path);
+export async function readLocal(deps: ExecutorDeps, path: string, links?: LinkContext): Promise<LocalText> {
+	const mtimeBefore = requireMtime(deps.vault, path);
+	const text = await deps.vault.read(path);
+	await supplyHeadings(text, 'local', links, deps);
 	return { text, hash: await sha256Hex(toRemote(text, links)), mtimeBefore };
 }
 
@@ -190,6 +194,7 @@ async function adoptPage(op: Extract<SyncOp, { kind: 'adopt' }>, deps: ExecutorD
 	const remote = await fetchPage(deps, op.page);
 	const localText = await deps.vault.read(op.path);
 	const links = linkContext(deps, op.page.id);
+	await supplyHeadings(localText, 'local', links, deps);
 	const remoteCanonical = canonicalRemote(remote.content, links);
 	const now = deps.now().getTime();
 	const meta = metaFor(op.page, op.meta, op.path);
@@ -241,12 +246,12 @@ async function updatePage(op: ContentOp, deps: ExecutorDeps, result: SyncResult,
 	let remote = await fetchPage(deps, op.page);
 	if (isCollision(s)) return updateCollision(op, s, remote, deps, result, now);
 
-	let local = await readLocal(deps.vault, op.path, linkContext(deps, op.page.id));
+	let local = await readLocal(deps, op.path, linkContext(deps, op.page.id));
 	let action = decideFor(s, local, remote, deps.strategy);
 	if (action === 'push' && !remote.confirmed) {
 		await deps.sleep(CONFIRM_WAIT_MS);
 		remote = await fetchPage(deps, op.page);
-		local = await readLocal(deps.vault, op.path, linkContext(deps, op.page.id));
+		local = await readLocal(deps, op.path, linkContext(deps, op.page.id));
 		action = decideFor(s, local, remote, deps.strategy);
 		if (action === 'push' && !remote.confirmed) {
 			deps.log.info('Push deferred: remote version not confirmed', { pageId: op.page.id });
@@ -365,6 +370,7 @@ async function pushFetched(
  */
 async function updateCollision(op: ContentOp, s: PageState, remote: Fetched, deps: ExecutorDeps, result: SyncResult, now: number): Promise<boolean> {
 	const localText = await deps.vault.read(op.path);
+	await supplyHeadings(localText, 'local', linkContext(deps, op.page.id), deps);
 	const linkable = readPageId(localText) === null && (await sha256Hex(toRemote(localText, linkContext(deps, op.page.id)))) === remote.hash;
 	if (!linkable) return recordUpdateConflict(op, s, remote, deps, result, now);
 	const mtime = await writeIfUnchanged(deps.vault, op.path, localText, replaceNcMeta(localText, metaFor(op.page, op.meta, op.path)));
@@ -409,7 +415,7 @@ async function recordUpdateConflict(op: ContentOp, s: PageState, remote: Fetched
 async function pushPage(op: Extract<SyncOp, { kind: 'push' }>, deps: ExecutorDeps, result: SyncResult): Promise<boolean> {
 	const s = requireState(deps, op.page.id);
 	const now = deps.now().getTime();
-	const local = await readLocal(deps.vault, op.path, linkContext(deps, op.page.id));
+	const local = await readLocal(deps, op.path, linkContext(deps, op.page.id));
 	// The remote is known to be unchanged, so the remote hash is the base: only the local side can have changed.
 	const action = decideContent({ baseHash: s.baseHash, localHash: local.hash, remoteHash: s.baseHash, status: s.status, strategy: deps.strategy });
 	if (action === 'none') {
