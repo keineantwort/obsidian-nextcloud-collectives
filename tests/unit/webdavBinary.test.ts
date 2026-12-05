@@ -54,6 +54,14 @@ describe('putBinary', () => {
 		expect(calls[0]?.headers).toMatchObject({ 'If-Match': '"abc"' });
 	});
 
+	it('sends a weak ETag of a compressing proxy as the strong quoted If-Match', async () => {
+		const { webdav, calls } = client(() => ({ status: 204, headers: { ETag: '"new"' }, text: '' }));
+
+		await webdav.putBinary(PATH, PNG, 'image/png', { ifMatch: 'W/"abc"' });
+
+		expect(calls[0]?.headers).toMatchObject({ 'If-Match': '"abc"' });
+	});
+
 	it('maps 412 to ConflictError and does not retry the write', async () => {
 		const { webdav, calls } = client(() => ({ status: 412, headers: {}, text: '' }));
 

@@ -34,10 +34,15 @@ const OC_NS = 'http://owncloud.org/ns';
 
 const PROPFIND_BODY = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:resourcetype/><oc:fileid/></d:prop></d:propfind>';
 
-/** Ensures an ETag is sent quoted: 'abc' → '"abc"'; values already starting with '"' or 'W/"' are returned unchanged. */
+/**
+ * Ensures an ETag is sent as the strong, quoted value for `If-Match`: 'abc' → '"abc"', '"abc"' stays '"abc"'.
+ * A weak validator like 'W/"abc"' (a compressing proxy adds `W/` to `GET` ETags) is sent as '"abc"': `If-Match` compares
+ * strongly (RFC 7232), so a weak value would never match and every push would fail with 412 (api-notes.md §12).
+ */
 export function quoteEtag(etag: string): string {
-	if (etag.startsWith('"') || etag.startsWith('W/"')) return etag;
-	return `"${etag}"`;
+	const value = etag.startsWith('W/') ? etag.slice(2) : etag;
+	if (value.startsWith('"')) return value;
+	return `"${value}"`;
 }
 
 /**

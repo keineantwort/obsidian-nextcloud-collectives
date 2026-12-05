@@ -93,7 +93,8 @@ describe('quoteEtag', () => {
 	it.each([
 		['abc', '"abc"'],
 		['"abc"', '"abc"'],
-		['W/"abc"', 'W/"abc"'],
+		['W/"abc"', '"abc"'],
+		['W/abc', '"abc"'],
 	])('turns %j into %j', (input, expected) => {
 		expect(quoteEtag(input)).toBe(expected);
 	});
@@ -352,6 +353,14 @@ describe('put', () => {
 		const result = await davClient(fake).put(PAGE_PATH, 'Neu\n', { ifMatch: '9f5f' });
 
 		expect(result).toEqual({ etag: '"4860db6fd2d2e7ee2a3828dd0e0ea2d0"' });
+	});
+
+	it('sends a weak ETag of a compressing proxy as the strong quoted If-Match', async () => {
+		const fake = fakeDav(responseFromFixture(readFixture('dav-put-if-match-ok.json')));
+
+		await davClient(fake).put(PAGE_PATH, 'Neu\n', { ifMatch: 'W/"9f5f"' });
+
+		expect(onlyCall(fake).headers['If-Match']).toBe('"9f5f"');
 	});
 
 	it('sends If-None-Match * and no If-Match when the file is created', async () => {
