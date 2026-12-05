@@ -80,11 +80,11 @@ export function orphanedPreviews(previewPrs, openPrs) {
 }
 
 /**
- * Returns the first pull request comment that starts with COMMENT_MARKER, or undefined. A comment that only quotes the
- * marker somewhere else is not the preview comment.
+ * Returns the pull request comments that start with COMMENT_MARKER, in API order: the candidates for the preview
+ * comment. A comment that only quotes the marker somewhere else is not a candidate.
  */
-export function findPreviewComment(comments) {
-	return comments.find((comment) => comment.body.startsWith(COMMENT_MARKER));
+export function previewComments(comments) {
+	return comments.filter((comment) => comment.body.startsWith(COMMENT_MARKER));
 }
 
 /**

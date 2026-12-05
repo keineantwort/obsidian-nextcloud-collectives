@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, findPreviewComment, orphanedPreviews,
+	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, previewComments,
 	prFromProjectName, previewPorts, projectName, renderComment,
 } from './lib.mjs';
 
@@ -60,11 +60,15 @@ async function api(method, path, body) {
 		headers: { Authorization: `token ${env('TOKEN')}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
 		body: body ? JSON.stringify(body) : undefined,
 	});
-	if (!res.ok) throw new Error(`Forgejo API ${method} ${path} → HTTP ${res.status}`);
+	if (!res.ok) throw Object.assign(new Error(`Forgejo API ${method} ${path} → HTTP ${res.status}`), { status: res.status });
 	return res.status === 204 ? undefined : res.json();
 }
 
-/** Creates the preview comment of the pull request or updates the existing one (found by its marker). */
+/**
+ * Creates the preview comment of the pull request or updates the existing one (found by its marker). A comment that
+ * only looks like ours (someone else's, starting with the marker) cannot be edited: the next candidate is tried, and only
+ * when none can be edited a new comment is written. So repeated runs keep editing that new comment.
+ */
 async function upsertComment(pr, body) {
 	const comments = [];
 	for (let page = 1; ; page++) {
@@ -72,11 +76,9 @@ async function upsertComment(pr, body) {
 		comments.push(...batch);
 		if (batch.length < 50) break;
 	}
-	const existing = findPreviewComment(comments);
-	if (existing) {
-		try { await api('PATCH', `/issues/comments/${existing.id}`, { body }); return; } catch (e) {
-			// Not ours to edit (e.g. someone else's comment that starts with the marker): write a new one instead.
-			console.error(`Updating comment ${existing.id} failed (${e.message}); writing a new comment`);
+	for (const candidate of previewComments(comments)) {
+		try { await api('PATCH', `/issues/comments/${candidate.id}`, { body }); return; } catch (e) {
+			console.error(`Updating comment ${candidate.id} failed (${e.message}); trying the next one`);
 		}
 	}
 	await api('POST', `/issues/${pr}/comments`, { body });
@@ -342,9 +344,18 @@ async function cleanup() {
 	const orphans = orphanedPreviews(previews, open);
 	console.log(`Previews: ${previews.join(', ') || 'none'}; without an open pull request: ${orphans.join(', ') || 'none'}`);
 	for (const pr of orphans) {
-		// Asked again right before deleting: the pull request may have been reopened since the list was read.
-		if ((await api('GET', `/pulls/${pr}`)).state === 'open') continue;
-		removePreview(pr);
+		// Asked again right before deleting: the pull request may have been reopened since the list was read. A pull
+		// request that no longer exists (404) has no preview to keep; any other error keeps this preview and goes on with
+		// the rest, so one broken lookup does not stop the whole cleanup.
+		try {
+			const state = await api('GET', `/pulls/${pr}`).then((p) => p.state, (e) => { if (e.status === 404) return 'missing'; throw e; });
+			if (state === 'open') continue;
+			removePreview(pr);
+		} catch (e) {
+			console.error(`Preview of #${pr} kept: ${e.message}`);
+			process.exitCode = 1;
+			continue;
+		}
 		await tryComment(pr, renderComment({ status: 'removed', pr, sha: '', runUrl: env('RUN_URL') }));
 	}
 }

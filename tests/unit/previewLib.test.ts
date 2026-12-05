@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types (a CI script)
-import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, findPreviewComment, orphanedPreviews, prFromProjectName, previewPorts, projectName, renderComment } from '../../scripts/preview/lib.mjs';
+import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, previewComments, prFromProjectName, previewPorts, projectName, renderComment } from '../../scripts/preview/lib.mjs';
 
 type Ports = { obsidian: number; nextcloud: number; files: number };
 type Status = { context: string; status: string };
@@ -14,7 +14,7 @@ const prOf = prFromProjectName as (name: string) => number | null;
 const casesOf = changedCases as (paths: string[]) => string[];
 const stateOf = ciState as (statuses: Status[], context?: string) => string;
 const orphans = orphanedPreviews as (previewPrs: number[], openPrs: number[]) => number[];
-const findComment = findPreviewComment as (comments: Comment[]) => Comment | undefined;
+const candidates = previewComments as (comments: Comment[]) => Comment[];
 const pagesOf = collectivePages as (files: string[]) => Page[];
 const render = renderComment as (info: Info) => string;
 const ciContext = CI_CONTEXT as string;
@@ -153,27 +153,27 @@ describe('orphanedPreviews', () => {
 	});
 });
 
-describe('findPreviewComment', () => {
-	it('returns the first comment that starts with the marker', () => {
+describe('previewComments', () => {
+	it('returns every comment that starts with the marker, in API order', () => {
 		const comments = [
 			{ id: 1, body: 'unrelated' },
 			{ id: 2, body: `${commentMarker}\nold preview` },
 			{ id: 3, body: `${commentMarker}\nnewer preview` },
 		];
-		expect(findComment(comments)).toEqual({ id: 2, body: `${commentMarker}\nold preview` });
+		expect(candidates(comments).map((c) => c.id)).toEqual([2, 3]);
 	});
 
-	it('returns undefined when no comment starts with the marker', () => {
-		expect(findComment([{ id: 1, body: 'unrelated' }])).toBeUndefined();
+	it('returns no candidate when no comment starts with the marker', () => {
+		expect(candidates([{ id: 1, body: 'unrelated' }])).toEqual([]);
 	});
 
 	it('finds a comment written by an earlier deployment by its literal marker', () => {
 		const earlier = { id: 7, body: '<!-- onc-preview -->\n### PR preview: ready' };
-		expect(findComment([earlier])).toEqual(earlier);
+		expect(candidates([earlier])).toEqual([earlier]);
 	});
 
 	it('ignores a comment that only quotes the marker further down', () => {
-		expect(findComment([{ id: 1, body: `Why does the bot write ${commentMarker}?` }])).toBeUndefined();
+		expect(candidates([{ id: 1, body: `Why does the bot write ${commentMarker}?` }])).toEqual([]);
 	});
 });
 
