@@ -147,10 +147,14 @@ describe('orphanedPreviews', () => {
 	it('returns each orphaned number only once', () => {
 		expect(orphans([5, 5, 3], [])).toEqual([3, 5]);
 	});
+
+	it('sorts the numbers numerically, not as text', () => {
+		expect(orphans([10, 2], [])).toEqual([2, 10]);
+	});
 });
 
 describe('findPreviewComment', () => {
-	it('returns the first comment that contains the marker', () => {
+	it('returns the first comment that starts with the marker', () => {
 		const comments = [
 			{ id: 1, body: 'unrelated' },
 			{ id: 2, body: `${commentMarker}\nold preview` },
@@ -159,8 +163,17 @@ describe('findPreviewComment', () => {
 		expect(findComment(comments)).toEqual({ id: 2, body: `${commentMarker}\nold preview` });
 	});
 
-	it('returns undefined when no comment contains the marker', () => {
+	it('returns undefined when no comment starts with the marker', () => {
 		expect(findComment([{ id: 1, body: 'unrelated' }])).toBeUndefined();
+	});
+
+	it('finds a comment written by an earlier deployment by its literal marker', () => {
+		const earlier = { id: 7, body: '<!-- onc-preview -->\n### PR preview: ready' };
+		expect(findComment([earlier])).toEqual(earlier);
+	});
+
+	it('ignores a comment that only quotes the marker further down', () => {
+		expect(findComment([{ id: 1, body: `Why does the bot write ${commentMarker}?` }])).toBeUndefined();
 	});
 });
 
