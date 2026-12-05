@@ -1,0 +1,53 @@
+# PR preview (ONC-69, ADR 0035): Obsidian in the browser with the PR build, a test Nextcloud and a static file server
+# for the build files. One Compose project per pull request (onc-preview-<nr>), started by preview.sh on the runner
+# dev-docker. Throwaway data and credentials only; reachable on the LAN, never on the internet.
+services:
+  nextcloud:
+    image: nextcloud:${NC_VERSION:-35}-apache
+    restart: unless-stopped
+    ports:
+      - "${NC_PORT}:80"
+    environment:
+      SQLITE_DATABASE: nextcloud
+      NEXTCLOUD_ADMIN_USER: admin
+      NEXTCLOUD_ADMIN_PASSWORD: ${NC_ADMIN_PASSWORD}
+      NEXTCLOUD_TRUSTED_DOMAINS: "localhost 127.0.0.1 ${PREVIEW_HOST}"
+      # The hook of the test server creates this user and enables Collectives and Circles.
+      NC_TEST_USER: ${NC_TEST_USER}
+      NC_TEST_PASSWORD: ${NC_TEST_PASSWORD}
+    volumes:
+      - nextcloud:/var/www/html
+      - ../dev-nextcloud/hooks:/docker-entrypoint-hooks.d/post-installation:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/status.php | grep -q '\"installed\":true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 120
+
+  obsidian:
+    image: lscr.io/linuxserver/obsidian:${OBSIDIAN_TAG:-latest}
+    restart: unless-stopped
+    # Electron needs more shared memory than Docker's default 64 MB.
+    shm_size: "1gb"
+    ports:
+      # 3001 is the HTTPS port with a self-signed certificate; the HTTP port 3000 is only meant behind a proxy.
+      - "${OBSIDIAN_PORT}:3001"
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      TZ: Europe/Berlin
+    volumes:
+      - obsidian:/config
+
+  files:
+    image: nginx:alpine
+    restart: unless-stopped
+    ports:
+      - "${FILES_PORT}:80"
+    volumes:
+      - files:/usr/share/nginx/html:ro
+
+volumes:
+  nextcloud:
+  obsidian:
+  files:
