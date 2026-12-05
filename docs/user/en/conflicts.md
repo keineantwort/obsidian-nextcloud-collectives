@@ -23,7 +23,7 @@ Emoji and tags follow the same rule. If they were changed on both sides, the not
 
 A collision is a special case of the first sync: a file from your vault was already at the place where a server page should go, and the file has no `nc_page_id`. Your file stays here too, and the server page is saved next to it as a conflict copy. The conflict dialog marks it with "A file with this name already existed in your vault."
 
-Attachments can collide as well. If an image in the vault and on the server have the same name but different content, the server's file is saved next to yours as `name (Conflict …).png`.
+Attachments can collide as well. If an image in the vault and on the server have the same name but different content, the server's file is saved next to yours as `name (Conflict …).png`. If the server file changes again, that copy is updated in place, as described above.
 
 ## The conflict dialog
 

@@ -129,7 +129,7 @@ export function syncState(parts: { collectives?: CollectiveState[]; pages?: Page
 	for (const c of parts.collectives ?? []) collectives[String(c.collectiveId)] = c;
 	const pages: Record<string, PageState> = {};
 	for (const p of parts.pages ?? []) pages[String(p.pageId)] = p;
-	return { schemaVersion: 1, serverUrl: SERVER, user: 'alice', collectives, pages, tags: parts.tags ?? {} };
+	return { schemaVersion: 2, serverUrl: SERVER, user: 'alice', collectives, pages, tags: parts.tags ?? {} };
 }
 
 /** Remote: collective 1 "Coll" with start page 1 and leaf 10. */

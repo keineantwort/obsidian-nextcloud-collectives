@@ -106,7 +106,7 @@ export async function syncAttachments(op: AttachmentOp, deps: ExecutorDeps, resu
 
 /** A file whose transfer failed or is still to do: `etag` '' makes the next run try again. */
 function pending(name: string, localPath: string): AttachmentState {
-	return { id: asAttachmentId(0), name, etag: '', localPath, hash: '' };
+	return { id: asAttachmentId(0), name, etag: '', localPath, hash: '', conflictPath: null };
 }
 
 /** The files in the page's attachment folder by name, or null if there is no such folder. */
@@ -187,7 +187,7 @@ async function download(run: PageRun, name: string, remote: DavEntry, path: stri
 	else await deps.vault.createBinary(path, file.data);
 	deps.occupied.add(pathKey(path));
 	run.result.attachments++;
-	return entryOf(name, remote, path, await sha256HexBytes(file.data));
+	return entryOf(name, remote, path, await sha256HexBytes(file.data), null);
 }
 
 /**
@@ -201,8 +201,8 @@ async function compareExisting(run: PageRun, name: string, remote: DavEntry, pat
 	if (file.data.byteLength > run.att.options.maxBytes) return rec ?? null;
 	const remoteHash = await sha256HexBytes(file.data);
 	const localHash = await sha256HexBytes(await deps.vault.readBinary(path));
-	if (localHash !== remoteHash) await writeConflictCopy(run, path, file.data);
-	return entryOf(name, remote, path, remoteHash);
+	const copyPath = localHash !== remoteHash ? await saveConflictBytes(run, rec, path, file.data) : null;
+	return entryOf(name, remote, path, remoteHash, copyPath);
 }
 
 /** The server file changed: the vault file takes it if the user did not change it, else the server's bytes become a conflict copy. */
@@ -213,15 +213,16 @@ async function updateFromServer(run: PageRun, name: string, remote: DavEntry, pa
 	if (file.data.byteLength > run.att.options.maxBytes) return rec;
 	const remoteHash = await sha256HexBytes(file.data);
 	const localHash = await sha256HexBytes(await deps.vault.readBinary(path));
-	if (localHash === remoteHash) return entryOf(name, remote, path, remoteHash);
+	// Regular adoption: the vault file takes the server bytes (now or unchanged since the base); a recorded conflict copy is dropped.
+	if (localHash === remoteHash) return entryOf(name, remote, path, remoteHash, null);
 	if (localHash === rec.hash) {
 		await deps.vault.modifyBinary(path, file.data);
 		run.result.attachments++;
-		return entryOf(name, remote, path, remoteHash);
+		return entryOf(name, remote, path, remoteHash, null);
 	}
-	await writeConflictCopy(run, path, file.data);
+	const copyPath = await saveConflictBytes(run, rec, path, file.data);
 	// The base moves on to the server's bytes: the vault file stays a local change, so the next server change is a conflict again.
-	return entryOf(name, remote, path, remoteHash);
+	return entryOf(name, remote, path, remoteHash, copyPath);
 }
 
 /** Uploads a vault file as a new attachment (never over an existing file: If-None-Match). */
@@ -247,7 +248,7 @@ async function upload(run: PageRun, name: string, path: string): Promise<Attachm
 	}
 	run.touchedRemote = true;
 	run.result.attachments++;
-	return { id: asAttachmentId(0), name, etag, localPath: path, hash: await sha256HexBytes(data) };
+	return { id: asAttachmentId(0), name, etag, localPath: path, hash: await sha256HexBytes(data), conflictPath: null };
 }
 
 /** After uploads or deletions: ETags and ids as the server lists them now, so the next run sees no change. */
@@ -260,8 +261,8 @@ async function refreshRemoteFields(run: PageRun, entries: Map<string, Attachment
 	}
 }
 
-function entryOf(name: string, remote: DavEntry, localPath: string, hash: string): AttachmentState {
-	return { id: asAttachmentId(remote.fileId ?? 0), name, etag: remote.etag ?? '', localPath, hash };
+function entryOf(name: string, remote: DavEntry, localPath: string, hash: string, conflictPath: string | null): AttachmentState {
+	return { id: asAttachmentId(remote.fileId ?? 0), name, etag: remote.etag ?? '', localPath, hash, conflictPath };
 }
 
 function remotePath(run: PageRun, name: string): string {
@@ -275,8 +276,50 @@ async function ensureFolders(deps: ExecutorDeps, folder: string): Promise<void> 
 	await deps.vault.createFolder(folder);
 }
 
-/** `name (Konflikt 2026-10-16 1430).png` next to the file; the server's bytes go there. */
-async function writeConflictCopy(run: PageRun, path: string, data: ArrayBuffer): Promise<void> {
+/**
+ * The server bytes become the conflict copy of the file at `path`: the recorded copy is updated in place while it still
+ * holds exactly the last stored server bytes, else nothing there is touched and a new copy is created (ADR 0034). Counts
+ * one conflict and logs which it was; returns the path of the copy now holding `data`.
+ */
+async function saveConflictBytes(run: PageRun, rec: AttachmentState | undefined, path: string, data: ArrayBuffer): Promise<string> {
+	const updated = await updateConflictCopy(run, rec, data);
+	const copyPath = updated ?? (await writeConflictCopy(run, path, data));
+	run.deps.log.info(updated === null ? 'Attachment conflict copy created' : 'Attachment conflict copy updated', { pageId: run.pageId, path: copyPath });
+	run.result.conflicts++;
+	return copyPath;
+}
+
+/**
+ * Writes `data` into the recorded conflict copy of `rec`. Returns its path, or null if there is none to update: no copy is
+ * recorded, the file is gone or lies outside the uploadable area, its bytes cannot be verified (the read failed, the hash
+ * differs because the user edited it, or it changed while it was checked). Nothing is written then, so no user data is lost.
+ */
+async function updateConflictCopy(run: PageRun, rec: AttachmentState | undefined, data: ArrayBuffer): Promise<string | null> {
+	const { deps } = run;
+	if (rec === undefined || rec.conflictPath === null) return null;
+	const copyPath = rec.conflictPath;
+	if (!isUploadable(copyPath, run.notePath) || !deps.vault.exists(copyPath)) return null;
+	const checked = deps.vault.mtime(copyPath);
+	let current: ArrayBuffer;
+	try {
+		current = await deps.vault.readBinary(copyPath);
+	} catch (err) {
+		// Gone, or not verifiable for any other reason: the copy stays as it is and a new one is created (ADR 0034).
+		if (err instanceof NotFoundError) return null;
+		deps.log.info('Attachment conflict copy unreadable, keeping it', { pageId: run.pageId, path: copyPath, ...errorLogFields(err) });
+		return null;
+	}
+	if ((await sha256HexBytes(current)) !== rec.hash) {
+		deps.log.info('Attachment conflict copy edited, keeping it', { pageId: run.pageId, path: copyPath });
+		return null;
+	}
+	if (deps.vault.mtime(copyPath) !== checked) return null;
+	await deps.vault.modifyBinary(copyPath, data);
+	return copyPath;
+}
+
+/** `name (Konflikt 2026-10-16 1430).png` next to the file; the server's bytes go there. Returns its path. */
+async function writeConflictCopy(run: PageRun, path: string, data: ArrayBuffer): Promise<string> {
 	const { deps } = run;
 	const slash = path.lastIndexOf('/');
 	const dot = path.lastIndexOf('.');
@@ -286,6 +329,5 @@ async function writeConflictCopy(run: PageRun, path: string, data: ArrayBuffer):
 	let copy = `${base}${extension}`;
 	for (let n = 2; deps.vault.exists(copy); n++) copy = `${base} (${n})${extension}`;
 	await deps.vault.createBinary(copy, data);
-	deps.log.info('Attachment conflict copy created', { pageId: run.pageId, path: copy });
-	run.result.conflicts++;
+	return copy;
 }

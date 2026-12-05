@@ -22,7 +22,7 @@ Installiere es aus den Community-Plugins von Obsidian (siehe [Installation](#ins
 - Emoji und Tags einer Seite in den Eigenschaften (Frontmatter) der Notiz, in beide Richtungen abgeglichen.
 - Links zwischen Seiten: Wikilinks im Vault, Collectives-Links auf dem Server.
 - Anhänge (Bilder und andere eingebettete Dateien) in beide Richtungen, mit Größenlimit.
-- Konfliktkopien statt Überschreiben, und ein Dialog, in dem du entscheidest, welche Fassung bleibt.
+- Konfliktkopien statt Überschreiben: Ändert sich die andere Seite erneut, wird die vorhandene Kopie aktualisiert statt weitere Kopien pro Synchronisierung anzulegen, und ein Dialog, in dem du entscheidest, welche Fassung bleibt.
 - Automatische Synchronisierung: beim Start, im Intervall, nachdem du aufgehört hast zu schreiben, und wenn du auf dem Handy zur App zurückkehrst.
 - Anmeldung im Browser (Nextcloud Login Flow) oder mit App-Passwort. Dein Hauptpasswort wird nie gebraucht.
 - Oberfläche auf Deutsch und Englisch.

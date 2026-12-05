@@ -138,6 +138,28 @@ describe('attachments', () => {
 		expect(textOf(await h.vault.readBinary(copies[0] ?? ''))).toBe('NOCHMAL-NEU');
 	}, 90_000);
 
+	it('updates the conflict copy at its first name on a further server change, and transfers nothing while the ETag is unchanged', async () => {
+		const copiesBefore = h.paths(folder).filter((p) => p.includes('Konflikt') || p.includes('Conflict'));
+		expect(copiesBefore).toHaveLength(1);
+		const copy = required(copiesBefore[0], 'conflict copy');
+		await waitPastSecondBoundary();
+		await serverUpload('server.png', bytes('NOCHMAL-NOCH-MAL'));
+
+		const updated = await h.sync();
+
+		expect(updated.result).toMatchObject({ conflicts: 1, attachments: 0, failed: 0 });
+		expect(h.paths(folder).filter((p) => p.includes('Konflikt') || p.includes('Conflict'))).toEqual([copy]);
+		expect(textOf(await h.vault.readBinary(copy))).toBe('NOCHMAL-NOCH-MAL');
+		expect(textOf(await h.vault.readBinary(`${folder}/server.png`))).toBe('MEINE-FASSUNG');
+		expect(required(h.state().pages[String(page.id)], 'page state').attachments.find((a) => a.name === 'server.png')?.conflictPath).toBe(copy);
+
+		const since = h.requests.length;
+		const again = await h.sync();
+		expect(again.result).toMatchObject({ conflicts: 0, attachments: 0, failed: 0 });
+		expect(h.count('GET', '.attachments.', since)).toBe(0);
+		expect(h.count('PUT', '.attachments.', since)).toBe(0);
+	}, 90_000);
+
 	it('forgets an attachment deleted in Collectives, and keeps a vault-root file the server cannot take away', async () => {
 		const target = (await h.clients.collectives.listAttachments(collective.id, page.id)).find((a) => a.name === 'Pasted image 1.png');
 		await h.clients.collectives.deleteAttachment(collective.id, page.id, required(target, 'attachment').id);
