@@ -87,3 +87,6 @@ Im Secret Storage von Obsidian. Die Plugin-Einstellungen enthalten nur eine ID, 
 
 **Die Statusleiste zeigt `NC ✕`. Was nun?**
 Die letzte Synchronisierung ist fehlgeschlagen. Führe **Jetzt synchronisieren** aus, um die Meldung zu sehen, und schau ins Protokoll.
+
+**Nach jeder Synchronisierung wird aus jeder Änderung ein Konflikt, obwohl niemand sonst die Notiz bearbeitet. Was kann ich tun?**
+Vor deinem Nextcloud kann ein Reverse-Proxy stehen, der die Versionsnummern (ETags) von `GET`-Antworten abschwächt (`W/"…"`). Ältere Plugin-Versionen schickten sie unverändert; der Server lehnte jedes Hochladen mit „412“ ab, und jede Synchronisierung erzeugte eine Konfliktkopie. Die aktuelle Version korrigiert die Werte vor dem Hochladen. Passiert es weiterhin: Plugin aktualisieren, ins Protokoll schauen und das Problem melden.

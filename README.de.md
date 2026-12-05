@@ -115,6 +115,8 @@ Das Plugin verbindet sich **nur mit dem Nextcloud-Server, den du in den Einstell
 - Versions- und Kontoprüfung: `/ocs/v2.php/cloud/capabilities` und `/ocs/v2.php/cloud/user`.
 - Collectives und Seiten: die Schnittstellen von Collectives und Circles (`/ocs/v2.php/apps/collectives/…`, `/ocs/v2.php/apps/circles/…`) und WebDAV (`/remote.php/dav/files/…`) für Seiteninhalte und Anhänge.
 
+Hinter deinem Server kann ein Reverse-Proxy stehen, der Antworten komprimiert. Das Plugin gleicht es aus, wenn ein solcher Proxy die Versionsnummern (ETags) von `GET`-Antworten abschwächt, damit Hochladen weiterhin funktioniert ([Fehlerbehebung](docs/user/de/troubleshooting.md)).
+
 Andere Dienste nutzt das Plugin nicht: keine Telemetrie, keine Statistik, keine Update-Prüfung. Links zu diesem Handbuch und zu Ko-fi (zum Beispiel in den Einstellungen) öffnen GitHub bzw. Ko-fi im Browser, und zwar nur, wenn du sie anklickst; das Plugin selbst verbindet sich nie mit Ko-fi. Das Plugin liest und schreibt Dateien nur in deinem Vault. In die Zwischenablage schreibt es nur, wenn du im Protokoll auf **Protokoll kopieren** tippst, und es liest sie nie.
 
 ## Unterstützen
