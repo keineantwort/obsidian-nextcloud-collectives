@@ -223,8 +223,7 @@ Do not adopt: credential "encryption" with the key in `localStorage` (effectivel
 
 ## 13. Heading anchors of the Text app (ONC-40)
 
-Verified against versioned source; no Docker run in this step (the reproduction runs of PLA-13 were aborted). Sources and
-versions:
+Verified against versioned source; not reproduced against a live server in this step. Sources and versions:
 
 - Collectives renders pages with the Text app: `src/composables/useEditor.ts` / `useReader.ts` (Collectives v4.8.0) call
   `window.OCA.Text.createEditor/createReader`, and the scroll to an anchor is `document.querySelector(document.location.hash)`.
@@ -255,8 +254,11 @@ Limits of this verification:
   records what each CI run actually installs. For older Collectives versions than the newest per tested major the rule is
   unverified.
 - The extraction exceptions (empty headings, headings in `details`/`blockquote`) follow the source code; they were not
-  reproduced on a live server. The plugin's extractor mirrors them line-based, so exotic parses of the same input could
-  still differ.
+  reproduced on a live server. The plugin's extractor mirrors them line-based (and not over Text's Markdown AST): where
+  the two disagree – headings in list items, nested `details` regions and the like – the `--N` counters of a page can
+  shift and an anchor can be assigned to the wrong heading text instead of merely staying unchanged ([ADR 0036](adr/0036-heading-anchor-mapping.md)).
 - The heading text is taken as the heading line is written (inline markup included). Whether Obsidian resolves a heading
-  link by exact text or ignores spaces versus hyphens (`A B` vs `A-B`) is not established; that is why the mapping is only
-  applied where both readings give the same destination ([ADR 0036](adr/0036-heading-anchor-mapping.md)).
+  link by exact text, and how far it ignores spaces versus hyphens (`A B` vs `A-B`) or the case of the text, is not
+  established; that is why the mapping is only applied where the exact and a separator- and case-insensitive reading give
+  the same destination ([ADR 0036](adr/0036-heading-anchor-mapping.md)). A heading text a wikilink cannot spell (a `|`
+  separates the alias) is not mapped at all: its anchor stays as it is.
