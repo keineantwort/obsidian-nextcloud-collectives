@@ -37,7 +37,7 @@ Constraints: the HomeLab has a Docker host on the LAN (`192.168.6.138`) that can
 
 - positive: every pull request with a visible effect comes with a ready environment and a guide; the owner tests on desktop and phone without a local setup and without planning the test.
 - positive: the test case is reviewable data in the pull request and documents the expected behaviour.
-- negative / cost: about 3 GB RAM per running preview on the runner host; the first deployment pulls the Obsidian image (about 1.5 GB).
+- negative / cost: up to 3 GB RAM per running preview on the runner host (about 550 MB measured idle); the first deployment pulls the Obsidian image (about 3.4 GB unpacked).
 - negative / cost: the preview depends on the linuxserver image (autostart file, ports, `/config`); an image update can break the setup. The comment then shows the error, and the merge is not blocked.
 - negative / cost: the DevTools port is open inside each Obsidian container. Anyone who reaches the GUI controls the container anyway; no real data is in it.
 - follow-up work: the runner `dev-docker` in the HomeLab (requirements in `docs/ci-runner.md`); the wording of the rule in Leela's instructions and in the `implement-issue` skill (skills repository).
