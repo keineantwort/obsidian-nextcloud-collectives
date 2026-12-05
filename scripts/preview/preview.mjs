@@ -10,6 +10,8 @@
 // (may write issue comments), PR (number; deploy, teardown), SHA (head commit; deploy, teardown), BASE (git ref of the
 // base branch, fetched; deploy), PREVIEW_HOST (LAN address of the runner host), REPO_URL (web URL of the repository),
 // RUN_URL (web URL of this workflow run). Optional: CI_TIMEOUT_MIN (default 30), NC_VERSION (default 35).
+// The Nextcloud accounts are the throwaway ones of the local test server (scripts/dev-nextcloud/.env.example), so they
+// are known before a preview exists and can stand in the pull request (ADR 0035).
 //
 // Everything a pull request contributes (titles, file names, texts) only travels as data: into files, JSON bodies and
 // argument arrays of execFileSync, never into a shell command line.
@@ -22,14 +24,13 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
 	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, previewComments,
-	prFromProjectName, previewPorts, projectName, renderComment,
+	parseEnv, prFromProjectName, previewPorts, projectName, renderComment,
 } from './lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const here = join(root, 'scripts', 'preview');
 const composeFile = join(here, 'docker-compose.yml');
 const PLUGIN = 'nextcloud-collectives';
-const NC_USER = 'alice';
 const COLLECTIVE = 'ONC Preview';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -39,8 +40,11 @@ function env(name) {
 	return value;
 }
 
-// Hex only: a password starting with "-" (possible in base64url) would be read as an option by occ maintenance:install.
-const password = () => randomBytes(16).toString('hex');
+const credentials = parseEnv(readFileSync(join(root, 'scripts', 'dev-nextcloud', '.env.example'), 'utf8'));
+for (const key of ['NC_ADMIN_USER', 'NC_ADMIN_PASSWORD', 'NC_TEST_USER', 'NC_TEST_PASSWORD']) {
+	if (!credentials[key]) throw new Error(`scripts/dev-nextcloud/.env.example has no ${key}`);
+}
+const NC_USER = credentials.NC_TEST_USER;
 
 /** Runs a command without a shell; returns stdout. */
 function run(cmd, args, options = {}) {
@@ -270,7 +274,8 @@ async function deploy() {
 		console.log(`No preview for #${pr}: outside 1-999`);
 		return;
 	}
-	const info = { pr, sha, runUrl: env('RUN_URL'), host, repoUrl: env('REPO_URL'), ncUser: NC_USER, ncPassword: password(), cases: [] };
+	const info = { pr, sha, runUrl: env('RUN_URL'), host, repoUrl: env('REPO_URL'), ncUser: NC_USER, ncPassword: credentials.NC_TEST_PASSWORD,
+		ncAdminUser: credentials.NC_ADMIN_USER, ncAdminPassword: credentials.NC_ADMIN_PASSWORD, cases: [] };
 	await tryComment(pr, renderComment({ ...info, status: 'deploying' }));
 	const work = mkdtempSync(join(tmpdir(), `onc-preview-${pr}-`));
 	try {
@@ -287,7 +292,7 @@ async function deploy() {
 			// NC_VERSION comes from the environment if set; the default is in docker-compose.yml only.
 			PREVIEW_HOST: host,
 			NC_PORT: String(ports.nextcloud), OBSIDIAN_PORT: String(ports.obsidian), FILES_PORT: String(ports.files),
-			NC_ADMIN_PASSWORD: password(), NC_TEST_USER: NC_USER, NC_TEST_PASSWORD: info.ncPassword,
+			NC_ADMIN_USER: info.ncAdminUser, NC_ADMIN_PASSWORD: info.ncAdminPassword, NC_TEST_USER: NC_USER, NC_TEST_PASSWORD: info.ncPassword,
 		};
 		// Every deployment starts from scratch: no data of an earlier push survives.
 		removePreview(pr);

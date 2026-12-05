@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types (a CI script)
-import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, previewComments, prFromProjectName, previewPorts, projectName, renderComment } from '../../scripts/preview/lib.mjs';
+import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, parseEnv, previewComments, prFromProjectName, previewPorts, projectName, renderComment } from '../../scripts/preview/lib.mjs';
 
 type Ports = { obsidian: number; nextcloud: number; files: number };
 type Status = { context: string; status: string };
 type Page = { path: string[]; file: string | null };
 type Comment = { id: number; body: string };
-type Info = { status: string; pr: number; sha: string; runUrl: string; host: string; repoUrl: string; ncUser: string; ncPassword: string; cases: string[]; error?: string };
+type Info = { status: string; pr: number; sha: string; runUrl: string; host: string; repoUrl: string; ncUser: string; ncPassword: string; ncAdminUser: string; ncAdminPassword: string; cases: string[]; error?: string };
 
 const ports = previewPorts as (pr: number) => Ports;
 const nameOf = projectName as (pr: number) => string;
@@ -17,6 +17,7 @@ const orphans = orphanedPreviews as (previewPrs: number[], openPrs: number[]) =>
 const candidates = previewComments as (comments: Comment[]) => Comment[];
 const pagesOf = collectivePages as (files: string[]) => Page[];
 const render = renderComment as (info: Info) => string;
+const envOf = parseEnv as (text: string) => Record<string, string>;
 const ciContext = CI_CONTEXT as string;
 const commentMarker = COMMENT_MARKER as string;
 const pluginFiles = PLUGIN_FILES as string[];
@@ -32,6 +33,8 @@ const base: Info = {
 	repoUrl: 'https://forgejo.example/owner/repo',
 	ncUser: 'test-user',
 	ncPassword: 'test-password-123',
+	ncAdminUser: 'test-admin',
+	ncAdminPassword: 'admin-password-456',
 	cases: ['onc-12'],
 };
 
@@ -221,6 +224,12 @@ describe('renderComment', () => {
 		expect(render(base)).toContain('http://192.168.6.138:11069');
 	});
 
+	it('shows the Nextcloud admin account and its password when ready', () => {
+		const out = render(base);
+		expect(out).toContain('`test-admin`');
+		expect(out).toContain('`admin-password-456`');
+	});
+
 	it('shows the Nextcloud user when ready', () => {
 		expect(render(base)).toContain('test-user');
 	});
@@ -259,5 +268,20 @@ describe('renderComment', () => {
 
 	it('never contains the Nextcloud password when removed', () => {
 		expect(render({ ...base, status: 'removed' })).not.toContain(base.ncPassword);
+	});
+});
+
+describe('parseEnv', () => {
+	it('reads KEY=value lines and skips comments and blank lines', () => {
+		const text = '# Throwaway credentials\n\nNC_ADMIN_USER=admin\nNC_ADMIN_PASSWORD=local-admin-pw\r\n';
+		expect(envOf(text)).toEqual({ NC_ADMIN_USER: 'admin', NC_ADMIN_PASSWORD: 'local-admin-pw' });
+	});
+
+	it('keeps an equals sign inside the value', () => {
+		expect(envOf('NC_TEST_PASSWORD=a=b')).toEqual({ NC_TEST_PASSWORD: 'a=b' });
+	});
+
+	it('skips a line without a key', () => {
+		expect(envOf('=value\nplain text')).toEqual({});
 	});
 });

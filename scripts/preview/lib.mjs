@@ -14,6 +14,21 @@ const HEADINGS = {
 };
 
 /**
+ * Reads `KEY=value` lines of an env file (e.g. scripts/dev-nextcloud/.env.example) into an object. Blank lines and
+ * lines starting with `#` are skipped; the value is everything after the first `=`, without surrounding whitespace.
+ */
+export function parseEnv(text) {
+	const values = {};
+	for (const line of text.split(/\r?\n/)) {
+		const trimmed = line.trim();
+		const eq = trimmed.indexOf('=');
+		if (trimmed === '' || trimmed.startsWith('#') || eq < 1) continue;
+		values[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+	}
+	return values;
+}
+
+/**
  * Throws a RangeError unless `pr` is an integer from 1 to 999 (the range the port scheme supports).
  */
 function assertPr(pr) {
@@ -119,10 +134,10 @@ export function collectivePages(files) {
 
 /**
  * Renders the English Markdown of the pull request comment for one preview status. The comment starts with
- * COMMENT_MARKER so that the comment can be found and updated again. The Nextcloud password is only shown when ready.
+ * COMMENT_MARKER so that the comment can be found and updated again. The Nextcloud credentials are only shown when ready.
  */
 export function renderComment(info) {
-	const { status, pr, sha, runUrl, host, repoUrl, ncUser, ncPassword, cases, error } = info;
+	const { status, pr, sha, runUrl, host, repoUrl, ncUser, ncPassword, ncAdminUser, ncAdminPassword, cases, error } = info;
 	const ports = previewPorts(pr);
 	const lines = [COMMENT_MARKER, HEADINGS[status], ''];
 
@@ -131,7 +146,7 @@ export function renderComment(info) {
 	} else if (status === 'ready') {
 		lines.push(
 			`- Obsidian in the browser: https://${host}:${ports.obsidian} (self-signed certificate: accept the warning once; no login). The vault there already has the plugin enabled and connected.`,
-			`- Nextcloud: http://${host}:${ports.nextcloud}, user \`${ncUser}\`, password \`${ncPassword}\`.`,
+			`- Nextcloud: http://${host}:${ports.nextcloud}, user \`${ncUser}\`, password \`${ncPassword}\` (admin: \`${ncAdminUser}\`, password \`${ncAdminPassword}\`). Throwaway test credentials from \`scripts/dev-nextcloud/.env.example\`.`,
 			`- Plugin files for a phone, to copy into \`<vault>/.obsidian/plugins/nextcloud-collectives/\`: ${PLUGIN_FILES.map((file) => `[${file}](http://${host}:${ports.files}/${file})`).join(' · ')}`,
 			'',
 			'**Test cases**',
