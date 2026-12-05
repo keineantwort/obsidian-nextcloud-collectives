@@ -2,6 +2,8 @@
 
 Implement-Profil: code
 
+Manual acceptance: in the PR deployment (see AGENTS.md, section "Manual acceptance")
+
 ## Graphify
 
 project_path: /graphs/nextcloud-collectives

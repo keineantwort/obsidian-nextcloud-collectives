@@ -10,6 +10,7 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 | `release.yml` | "Run workflow" on `main` (sets the tag `x.y.z`) | `ubuntu-latest` | job container `node:24-bookworm` (ships `curl` and `git`), cache server; secret `RELEASE_TOKEN` |
 | `integration.yml` | every pull request and push to `main` (the test steps only on changes to `src/`, `tests/`, `scripts/dev-nextcloud/`, `scripts/ci/`, `vitest.*.config.ts`, `package*.json` or the test workflows, `scripts/ci/affects-tests.sh`), manual | **`docker-host`** | Docker with Compose, see below |
 | `nightly.yml` | daily 01:00 UTC, but only if `main` changed since the night before in something the tests depend on (as `integration.yml`); the night from Wednesday to Thursday always; manual | `ubuntu-latest` (check) and **`docker-host`** | as `integration.yml` |
+| `preview.yml` | pull request opened, reopened, pushed (deploy) or closed (remove); nightly 02:30 UTC and manual (orphaned previews) | **`dev-docker`** | see [below](#dev-docker-pr-preview-host) |
 | `factory-go.yml` | label `factory:go` set on an issue by the owner ([ADR 0033](adr/0033-factory-go-label-triggers-paperclip.md)) | `ubuntu-latest` | job container `node:24-bookworm`; secrets `PAPERCLIP_GO_URL` and `PAPERCLIP_GO_TOKEN`; the runner must reach `factory.home.msc.wtf` |
 
 ## `ubuntu-latest` (job container)
@@ -25,6 +26,17 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 - The job runs in the host's network; `http://localhost:<port>` reaches the published port of the test server.
 - Forgejo distributes the matrix jobs across both LXCs: integration against Nextcloud 35 and `latest` (`integration.yml`) as well as 33 and 34 (`nightly.yml`) with Compose project `nc-test-<version>` and port 81xx (8133, 8134, 8135, 8199), performance against 33, 34, 35 and `latest` (`nightly.yml`) with `nc-perf-<version>` and port 82xx (8233, 8234, 8235, 8299). They do not collide, even when several jobs run on the same host, because each job has its own port and project name.
 - The test server binds only to `127.0.0.1`; credentials are throwaway values from `scripts/dev-nextcloud/.env.example`; at the end `docker compose down -v` runs (also on errors).
+
+## `dev-docker` (PR preview host)
+
+For `preview.yml` ([ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)). Status: **not set up yet** (HomeLab); until then the preview jobs wait for a runner, and nothing else depends on them.
+
+- Host runner with the label `dev-docker` on `192.168.6.138` (LAN/VPN only), **no job container**: the job uses Node 24, `git` and Docker with Compose v2 of the host, like `docker-host`. The workflow installs nothing; `npm ci` runs in the working directory, `node:24-alpine` is pulled for the Obsidian setup.
+- The address is the repository variable `PREVIEW_HOST` (default `192.168.6.138`); the links in the PR comment point there. The ports must be reachable from the LAN and VPN: `10001–10999` (Obsidian, HTTPS with a self-signed certificate), `11001–11999` (Nextcloud), `12001–12999` (build files), each `<base>+<PR number>`.
+- The automatic token of the job (`github.token`) writes the PR comment; it needs write access to issues of this repository (the default for pull requests from the repository itself).
+- Per running preview: plan with up to 3 GB RAM (Obsidian with `shm_size: 1gb`, Nextcloud; measured idle without a browser attached: about 550 MB), 1–2 CPU cores while starting and while streaming the desktop. Images once: about 3.4 GB (`lscr.io/linuxserver/obsidian`, unpacked) and 2.1 GB (`nextcloud:35-apache`), plus the volumes of each preview. Previews stay up until their pull request is closed (`restart: unless-stopped`).
+- Outbound: Docker Hub and `lscr.io` (images), `apps.nextcloud.com` (Collectives, Circles), npm registry.
+- Cleanup: closing a pull request deletes its project `onc-preview-<nr>` with all volumes; the nightly job deletes every project `onc-preview-*` without an open pull request. By hand: `docker compose -p onc-preview-<nr> down -v`.
 
 ## Requirements per Nextcloud job
 

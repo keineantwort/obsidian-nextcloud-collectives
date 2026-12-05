@@ -30,10 +30,10 @@ CI / build-and-test (pull_request)
 Integration (Nextcloud versions) / Nextcloud 35 (pull_request)
 ```
 
-Not required: the `latest` job (may be red) and `CI / mirror-github` (runs only after the merge and stays "pending" on a pull request). Because the check is required, `integration.yml` has no paths filter; it reports on every pull request.
+Not required: the `latest` job (may be red), `CI / mirror-github` (runs only after the merge and stays "pending" on a pull request) and the PR preview (`preview.yml`, [ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)), which must never block a merge. Because the check is required, `integration.yml` has no paths filter; it reports on every pull request.
 
 - The Nextcloud and app versions (Collectives, Circles, Text) appear in the "Versions under test" step and in the job summary.
-- New major version: if the `latest` run shows a new Nextcloud version as green, add the number to `TESTED_NEXTCLOUD_MAJORS` (`src/api/versionCheck.ts`) **and** to the matrices: in `integration.yml` the new version replaces the previous one; the previous one moves to the `integration` job of `nightly.yml` (the oldest drops out there if it is no longer tested), and to the `performance` job of `nightly.yml`. Otherwise `tests/unit/testedVersions.test.ts` fails. Then replace the required check `Nextcloud <old>` with `Nextcloud <new>` in the branch protection rule, or no pull request can be merged.
+- New major version: if the `latest` run shows a new Nextcloud version as green, add the number to `TESTED_NEXTCLOUD_MAJORS` (`src/api/versionCheck.ts`) **and** to the matrices: in `integration.yml` the new version replaces the previous one; the previous one moves to the `integration` job of `nightly.yml` (the oldest drops out there if it is no longer tested), and to the `performance` job of `nightly.yml`. Otherwise `tests/unit/testedVersions.test.ts` fails. Also raise the default `NC_VERSION` of the PR preview in `scripts/preview/docker-compose.yml` ([ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)). Then replace the required check `Nextcloud <old>` with `Nextcloud <new>` in the branch protection rule, or no pull request can be merged.
 - Locally against a second version: `NC_VERSION=35 NC_PORT=8135 docker compose -p nc-test-35 up -d --wait` in the folder `scripts/dev-nextcloud`, then `NC_PORT=8135 NC_VERSION=35 npm run test:int` (performance: `npm run test:perf`); `sh scripts/dev-nextcloud/versions.sh nc-test-35` shows the versions.
 
 ## Outside the repo (for the maintainer to do)
