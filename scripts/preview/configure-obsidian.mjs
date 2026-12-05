@@ -17,6 +17,8 @@ if (!SECRET_ID || !APP_PASSWORD) throw new Error('SECRET_ID and APP_PASSWORD are
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const deadline = Date.now() + TIMEOUT_MS;
+// Hard stop: a request that never gets an answer must not keep the deployment waiting past the deadline.
+setTimeout(() => { console.error(`Setting up Obsidian took longer than ${TIMEOUT_MS / 1000} s`); process.exit(1); }, TIMEOUT_MS + 10_000).unref();
 
 async function waitFor(desc, fn) {
 	for (;;) {
@@ -33,6 +35,11 @@ async function connect(wsUrl) {
 	await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; });
 	let next = 1;
 	const pending = new Map();
+	// A closed socket fails every request still waiting for its answer.
+	ws.onclose = () => {
+		for (const p of pending.values()) p.fail(new Error('DevTools connection closed'));
+		pending.clear();
+	};
 	ws.onmessage = (ev) => {
 		const msg = JSON.parse(ev.data);
 		const p = pending.get(msg.id);
@@ -81,13 +88,19 @@ await page.run(
 await waitFor('plugin loaded', () => page.run(`return !!app.plugins.plugins[plugin];`, { plugin: PLUGIN }));
 
 // First sync: proves that the plugin reaches the server with the stored password and pulls the test collective.
-await page.run(`app.commands.executeCommandById(plugin + ':sync-now'); return true;`, { plugin: PLUGIN });
-await sleep(1500);
-// The vault is not empty (test case files, guides), so the plugin asks before the first sync: confirm it.
-await page.run(`document.querySelector('.modal.nc-initial-sync button.mod-cta')?.click(); return true;`);
-await sleep(1000);
-await waitFor('first sync finished', () => page.run(`return !app.plugins.plugins[plugin].sync.running;`, { plugin: PLUGIN }));
+const started = Date.now();
+const accepted = await page.run(`return app.commands.executeCommandById(plugin + ':sync-now');`, { plugin: PLUGIN });
+if (!accepted) throw new Error('The command "Sync now" of the plugin is not available');
+// The vault is not empty (test case files, guides), so the plugin asks before the first sync: confirm the dialog when
+// it opens. Done when a run has finished after the start (`status()` is the public state of the SyncController).
+const lastRun = await waitFor('first sync finished', () => page.run(
+	`document.querySelector('.modal.nc-initial-sync button.mod-cta')?.click();
+	const { running, lastRun } = app.plugins.plugins[plugin].sync.status();
+	return !running && lastRun && lastRun.at >= started ? lastRun : null;`,
+	{ plugin: PLUGIN, started },
+));
+if (lastRun.kind !== 'success') throw new Error(`The first sync did not succeed (${lastRun.kind}); see the plugin log in the preview`);
 const files = await page.run(`return app.vault.getMarkdownFiles().map((f) => f.path).sort();`);
 page.close();
-console.log(`Obsidian is set up; the vault holds ${files.length} notes:`);
+console.log(`Obsidian is set up; the first sync succeeded and the vault holds ${files.length} notes:`);
 for (const f of files) console.log(`  ${f}`);
