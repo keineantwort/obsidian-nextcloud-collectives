@@ -6,10 +6,14 @@ import { LinkIndex } from '../../src/mapping/links';
 import { pathKey } from '../../src/mapping/paths';
 import { applyResolution, countConflicts, listConflicts, resolveConflict, withCurrentPaths } from '../../src/sync/conflicts';
 import type { ConflictEntry, ResolutionVault } from '../../src/sync/conflicts';
+import { decideContent } from '../../src/sync/decide';
+import type { ExecutorDeps } from '../../src/sync/executor';
+import { readLocal } from '../../src/sync/executorContent';
 import { emptyState } from '../../src/sync/state';
 import type { PageState, SyncState } from '../../src/sync/state';
 import { sha256Hex } from '../../src/util/hash';
 import { Logger } from '../../src/util/logger';
+import { FakeDav } from '../fakes/fakeDav';
 import { MemoryVault } from '../fakes/memoryVault';
 
 const SERVER = 'https://cloud.example.com';
@@ -570,5 +574,97 @@ describe('applyResolution with expectedBaseHash', () => {
 		expect(ctx.state.pages['10']).toMatchObject({ status: 'synced', conflictPath: null });
 		expect(await vault.read(NOTE_PATH)).toBe(LOCAL_TEXT);
 		expect(vault.trashed).toEqual([NOTE_CONFLICT]);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// ONC-40: the hash of a resolution must be the hash of the next run
+// ---------------------------------------------------------------------------
+
+const ZIEL_NOTE = 'Coll/Ziel.md';
+const NOTE_WITH_HEADING_LINK = 'Siehe [[Coll/Ziel#Überblick zur Größe]]\n';
+// toRemote strips trailing newlines: this is the canonical remote format both sides hash.
+const CANONICAL_WITH_ANCHOR = 'Siehe [Ziel](Ziel.md?fileId=11#h-uberblick-zur-grosse)';
+
+function headingLinkIndex(): LinkIndex {
+	return new LinkIndex([
+		{ pageId: PAGE_ID, collectiveId: COLLECTIVE, collectiveSlug: 'coll', slug: 'notiz', landing: false, title: 'Notiz', remotePath: 'Notiz.md', localPath: NOTE_PATH, collectivePath: '.Collectives/Coll' },
+		{ pageId: asPageId(11), collectiveId: COLLECTIVE, collectiveSlug: 'coll', slug: 'ziel', landing: false, title: 'Ziel', remotePath: 'Ziel.md', localPath: ZIEL_NOTE, collectivePath: '.Collectives/Coll' },
+	]);
+}
+
+/** The executor's read for the next run: it supplies the heading texts like every sync pass does. */
+async function nextRunHash(vault: RecordingVault, dav: FakeDav, path: string): Promise<string> {
+	const index = headingLinkIndex();
+	const deps: ExecutorDeps = {
+		vault, webdav: dav.webdav, links: index, state: emptyState(SERVER, 'alice'),
+		persist: async () => undefined, now: () => new Date(2026, 9, 17, 12, 0), conflictLabel: 'Konflikt',
+		strategy: 'conflictFile', sleep: async () => undefined, log: new Logger(), occupied: new Set<string>(),
+	};
+	return (await readLocal(deps, path, { index, sourceId: PAGE_ID })).hash;
+}
+
+describe('applyResolution: hash of the next run (ONC-40)', () => {
+	it('takeRemote stores the hash the next run computes: the target headings come from its note', async () => {
+		const vault = new RecordingVault();
+		const dav = new FakeDav();
+		vault.seed(NOTE_PATH, NOTE_WITH_HEADING_LINK);
+		vault.seed(NOTE_CONFLICT, REMOTE_TEXT);
+		vault.seed(ZIEL_NOTE, '## Überblick zur Größe\n');
+		const ctx = setup(stateWith(pageState(10, { status: 'conflict', localPath: NOTE_PATH, conflictPath: NOTE_CONFLICT })), vault);
+
+		await applyResolution({ ...ctx.deps, links: headingLinkIndex(), webdav: dav.webdav }, PAGE_ID, 'takeRemote');
+
+		expect(ctx.state.pages['10']?.baseHash).toBe(await sha256Hex(CANONICAL_WITH_ANCHOR));
+		expect(ctx.state.pages['10']?.baseHash).toBe(await nextRunHash(vault, dav, NOTE_PATH));
+	});
+
+	it('takeRemote stores the hash the next run computes: a target without a note comes from the server text', async () => {
+		const vault = new RecordingVault();
+		const dav = new FakeDav();
+		vault.seed(NOTE_PATH, NOTE_WITH_HEADING_LINK);
+		vault.seed(NOTE_CONFLICT, REMOTE_TEXT);
+		dav.files.set('.Collectives/Coll/Ziel.md', { content: '## Überblick zur Größe\n', etag: '"e1"', lastModified: 'Thu, 15 Oct 2026 10:00:00 GMT', date: 'Fri, 16 Oct 2026 12:30:00 GMT' });
+		const ctx = setup(stateWith(pageState(10, { status: 'conflict', localPath: NOTE_PATH, conflictPath: NOTE_CONFLICT })), vault);
+
+		await applyResolution({ ...ctx.deps, links: headingLinkIndex(), webdav: dav.webdav }, PAGE_ID, 'takeRemote');
+
+		expect(ctx.state.pages['10']?.baseHash).toBe(await sha256Hex(CANONICAL_WITH_ANCHOR));
+		expect(ctx.state.pages['10']?.baseHash).toBe(await nextRunHash(vault, dav, NOTE_PATH));
+	});
+
+	it('after takeRemote the next run pulls the server text under every conflict strategy', async () => {
+		const vault = new RecordingVault();
+		const dav = new FakeDav();
+		vault.seed(NOTE_PATH, NOTE_WITH_HEADING_LINK);
+		vault.seed(NOTE_CONFLICT, REMOTE_TEXT);
+		vault.seed(ZIEL_NOTE, '## Überblick zur Größe\n');
+		const ctx = setup(stateWith(pageState(10, { status: 'conflict', localPath: NOTE_PATH, conflictPath: NOTE_CONFLICT })), vault);
+
+		await applyResolution({ ...ctx.deps, links: headingLinkIndex(), webdav: dav.webdav }, PAGE_ID, 'takeRemote');
+
+		const stored = ctx.state.pages['10']?.baseHash ?? '';
+		const localHash = await nextRunHash(vault, dav, NOTE_PATH);
+		for (const strategy of ['conflictFile', 'preferLocal'] as const) {
+			expect(decideContent({ baseHash: stored, localHash, remoteHash: 'hash-vom-server', status: 'synced', strategy })).toBe('pull');
+		}
+	});
+
+	it('keepLocal on a state without base stores the copy hash the next run compares (legacy, heading links)', async () => {
+		const vault = new RecordingVault();
+		const dav = new FakeDav();
+		vault.seed(NOTE_PATH, LOCAL_TEXT);
+		vault.seed(NOTE_CONFLICT, NOTE_WITH_HEADING_LINK);
+		vault.seed(ZIEL_NOTE, '## Überblick zur Größe\n');
+		const ctx = setup(stateWith(pageState(10, { status: 'conflict', localPath: NOTE_PATH, conflictPath: NOTE_CONFLICT, baseHash: '' })), vault);
+
+		await applyResolution({ ...ctx.deps, links: headingLinkIndex(), webdav: dav.webdav }, PAGE_ID, 'keepLocal');
+
+		const stored = ctx.state.pages['10']?.baseHash ?? '';
+		expect(stored).toBe(await sha256Hex(CANONICAL_WITH_ANCHOR));
+		const localHash = await nextRunHash(vault, dav, NOTE_PATH);
+		for (const strategy of ['conflictFile', 'preferLocal'] as const) {
+			expect(decideContent({ baseHash: stored, localHash, remoteHash: stored, status: 'synced', strategy })).toBe('push');
+		}
 	});
 });

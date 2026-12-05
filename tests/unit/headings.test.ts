@@ -101,4 +101,18 @@ describe('supplyHeadings', () => {
 		expect(index.get(ZIEL.id)?.headings).toBeUndefined();
 		expect(dav.requests).toEqual([]);
 	});
+
+	it('fetches nothing for a target without a local file: its links are never converted', async () => {
+		const { dav, deps } = harness();
+		const index = new LinkIndex([
+			{ pageId: ZIEL.id, collectiveId: asCollectiveId(1), collectiveSlug: 'coll', slug: 'ziel', landing: false, title: 'Ziel', remotePath: 'Ziel.md', localPath: null, collectivePath: '.Collectives/Coll' },
+			{ pageId: QUelle.id, collectiveId: asCollectiveId(1), collectiveSlug: 'coll', slug: 'Quelle', landing: false, title: 'Quelle', remotePath: 'Quelle.md', localPath: 'Coll/Quelle.md', collectivePath: '.Collectives/Coll' },
+		]);
+		const links = { index, sourceId: QUelle.id };
+
+		await supplyHeadings('Siehe [Ziel](Ziel.md?fileId=11#h-uberblick-zur-grosse).\n', 'remote', links, deps);
+
+		expect(index.get(ZIEL.id)?.headings).toBeUndefined();
+		expect(dav.requests).toEqual([]);
+	});
 });

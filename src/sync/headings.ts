@@ -7,10 +7,10 @@ import { errorLogFields, isRunFatal } from '../util/errors';
 import type { Logger } from '../util/logger';
 import type { VaultWriter } from './executorDeps';
 
-/** The I/O a heading read needs. */
+/** The I/O a heading read needs; without a WebDAV client only local notes are read. */
 export interface HeadingSupply {
 	vault: Pick<VaultWriter, 'read' | 'exists'>;
-	webdav: Pick<WebdavClient, 'get'>;
+	webdav?: Pick<WebdavClient, 'get'>;
 	log: Logger;
 }
 
@@ -62,7 +62,8 @@ export async function supplyHeadings(text: string, form: 'local' | 'remote', lin
 	links.index.setHeadings(links.sourceId, extractHeadings(text));
 	for (const pageId of anchorTargets(text, form, links)) {
 		const target = links.index.get(pageId);
-		if (target === undefined || target.headings !== undefined) continue;
+		// Links to a page without a local file are never converted and never hashed over: its headings are not needed.
+		if (target === undefined || target.headings !== undefined || target.localPath === null) continue;
 		const headings = await readHeadings(target, deps);
 		if (headings !== null) links.index.setHeadings(pageId, headings);
 	}
@@ -73,7 +74,7 @@ async function readHeadings(target: LinkTarget, deps: HeadingSupply): Promise<st
 	if (target.localPath !== null && deps.vault.exists(target.localPath)) {
 		return extractHeadings(await deps.vault.read(target.localPath));
 	}
-	if (target.collectivePath === undefined) return null;
+	if (target.collectivePath === undefined || deps.webdav === undefined) return null;
 	try {
 		const file = await deps.webdav.get(`${target.collectivePath}/${target.remotePath}`);
 		return extractHeadings(file.content);
