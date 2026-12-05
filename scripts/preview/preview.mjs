@@ -39,7 +39,8 @@ function env(name) {
 	return value;
 }
 
-const password = () => randomBytes(18).toString('base64url');
+// Hex only: a password starting with "-" (possible in base64url) would be read as an option by occ maintenance:install.
+const password = () => randomBytes(16).toString('hex');
 
 /** Runs a command without a shell; returns stdout. */
 function run(cmd, args, options = {}) {
@@ -274,6 +275,8 @@ async function deploy() {
 		console.log(`Preview of #${pr} is ready: https://${host}:${ports.obsidian}`);
 	} catch (e) {
 		console.error(e.message);
+		// The logs go into the job log before the containers are gone.
+		try { runVisible('docker', ['compose', '-p', projectName(pr), 'logs', '--tail', '150']); } catch { /* nothing started */ }
 		// A half-started preview is worse than none: it would look usable.
 		try { removePreview(pr); } catch { /* the cleanup job catches what is left */ }
 		await tryComment(pr, renderComment({ ...info, status: 'failed', error: e.message }));
