@@ -136,6 +136,14 @@ describe('get', () => {
 		expect(file.etag).toBe('"abc123"');
 	});
 
+	it('returns the weak ETag of a compressing proxy unchanged: only the outgoing If-Match is normalized (ONC-72)', async () => {
+		const fake = fakeDav({ status: 200, headers: { ETag: 'W/"abc"' }, text: 'x' });
+
+		const file = await davClient(fake).get(PAGE_PATH);
+
+		expect(file.etag).toBe('W/"abc"');
+	});
+
 	it('rejects with ApiChangedError when a 200 response carries no ETag', async () => {
 		const fake = fakeDav({ status: 200, headers: {}, text: 'x' });
 

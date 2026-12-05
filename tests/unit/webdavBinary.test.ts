@@ -29,6 +29,14 @@ describe('getBinary', () => {
 		expect(calls[0]).toMatchObject({ method: 'GET', url: 'https://cloud.example.com' + URL_PATH, binaryResponse: true, timeoutMs: ATTACHMENT_TIMEOUT_MS });
 	});
 
+	it('returns the weak ETag of a compressing proxy unchanged: only the outgoing If-Match is normalized (ONC-72)', async () => {
+		const { webdav } = client(() => ({ status: 200, headers: { ETag: 'W/"e1"' }, text: '', data: PNG }));
+
+		const file = await webdav.getBinary(PATH);
+
+		expect(file.etag).toBe('W/"e1"');
+	});
+
 	it('rejects with ApiChangedError when the transport delivered no bytes or the response has no ETag', async () => {
 		await expect(client(() => ({ status: 200, headers: { ETag: '"e1"' }, text: 'x' })).webdav.getBinary(PATH)).rejects.toBeInstanceOf(ApiChangedError);
 		await expect(client(() => ({ status: 200, headers: {}, text: '', data: PNG })).webdav.getBinary(PATH)).rejects.toBeInstanceOf(ApiChangedError);
