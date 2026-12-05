@@ -45,6 +45,17 @@ npm run nc:down
 - Docs updated: architecture, ADR, API notes as needed; README and user manual in English **and** German for user-visible changes, settings reference (`docs/user/*/settings.md`) for every added or changed setting.
 - PR description: what was implemented, what was tested manually (desktop/mobile), open points.
 
+## Manual acceptance
+
+Binding for every change with a visible or operable effect in Obsidian (UI, notices, settings, sync results a user sees). The owner accepts such a change in the PR preview ([ADR 0035](docs/adr/0035-pr-preview-with-manual-acceptance.md)): Obsidian in the browser with the PR build, a test Nextcloud and the test case of the PR, linked in a comment on the PR.
+
+- **Planning:** the plan contains a test case with the starting state (vault content, server state), the steps on desktop and mobile, and the expected result of each step.
+- **Implementation:** the test case ships as data in `tests/acceptance/onc-<nr>/`: `vault/` (files for the test vault), `collective/` (pages for the test collective `ONC Preview`; `Readme.md` is its landing page, `A.md` a page, `A/B.md` a subpage), and the guide as `guide.en.md` and `guide.de.md`. Example: [`tests/acceptance/onc-69/`](tests/acceptance/onc-69/). The preview seeds the cases the PR adds or changes.
+- **Guide:** in English and German; it says what is checked, in which order, and how to tell success from failure.
+- **PR:** the description links the preview and the guide (section "Manual acceptance" of the [PR template](.forgejo/pull_request_template.md)). Ports follow from the PR number, so the links are known when the PR is opened: Obsidian `https://192.168.6.138:<10000+nr>`, Nextcloud `http://192.168.6.138:<11000+nr>`. The preview comment on the PR is authoritative.
+- **Review:** a missing test case or guide for a change with a visible effect is a blocker.
+- **Exception:** changes without a visible effect (internals, CI, documentation) need no test case; the PR says so in one sentence.
+
 ## Code style
 
 - Files and modules as in architecture §5.

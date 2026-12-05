@@ -1,0 +1,25 @@
+Closes #
+
+## What changed
+
+<!-- Short summary of the change. -->
+
+## Tests
+
+<!-- Which automated tests cover it; what was tested by hand (desktop, mobile). npm run build, lint, test and test:int are green. -->
+
+## Manual acceptance
+
+<!--
+Binding for changes with a visible or operable effect in Obsidian (AGENTS.md, section "Manual acceptance").
+Ports follow from the PR number <nr>; the preview comment on this pull request is authoritative.
+For changes without a visible effect (internals, CI, documentation), delete the two links and write one sentence why
+no test case is needed.
+-->
+
+- Preview: https://192.168.6.138:<10000+nr> (Obsidian in the browser), http://192.168.6.138:<11000+nr> (Nextcloud)
+- Guide: `tests/acceptance/onc-<nr>/guide.en.md` · `tests/acceptance/onc-<nr>/guide.de.md`
+
+## Open points
+
+<!-- Anything left open or not verified. -->
