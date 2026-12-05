@@ -3,7 +3,7 @@ name: Preview
 # PR preview with manual acceptance (ONC-69, ADR 0035): for every pull request from this repository, a running preview
 # on the runner dev-docker (192.168.6.138, LAN/VPN only): Obsidian in the browser with the PR build, a test Nextcloud
 # with Collectives, the build files for a phone, and the test cases the pull request adds or changes
-# (tests/acceptance/onc-<nr>/). A comment on the pull request carries the links; every run updates that one comment.
+# (tests/acceptance/onc-<issue>/). A comment on the pull request carries the links; every run updates that one comment.
 #
 # - opened, reopened, synchronize: waits for the check "CI / build-and-test (pull_request)" of the head commit, then
 #   deploys from scratch (scripts/preview/preview.mjs deploy). Red build or unhealthy environment: nothing stays
@@ -49,8 +49,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
+      # The branch name only travels through the environment, never into the script text (injection).
       - name: Fetch the base branch
-        run: git fetch -q origin "${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git fetch -q origin "refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
 
       - name: Deploy the preview
         env:

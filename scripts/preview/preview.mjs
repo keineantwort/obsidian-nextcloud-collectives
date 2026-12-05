@@ -16,12 +16,12 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	CI_CONTEXT, PLUGIN_FILES, changedCases, ciState, collectivePages, findPreviewComment, orphanedPreviews,
+	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, findPreviewComment, orphanedPreviews,
 	prFromProjectName, previewPorts, projectName, renderComment,
 } from './lib.mjs';
 
@@ -73,8 +73,13 @@ async function upsertComment(pr, body) {
 		if (batch.length < 50) break;
 	}
 	const existing = findPreviewComment(comments);
-	if (existing) await api('PATCH', `/issues/comments/${existing.id}`, { body });
-	else await api('POST', `/issues/${pr}/comments`, { body });
+	if (existing) {
+		try { await api('PATCH', `/issues/comments/${existing.id}`, { body }); return; } catch (e) {
+			// Not ours to edit (e.g. someone else's comment that starts with the marker): write a new one instead.
+			console.error(`Updating comment ${existing.id} failed (${e.message}); writing a new comment`);
+		}
+	}
+	await api('POST', `/issues/${pr}/comments`, { body });
 }
 
 /** Comment without failing the job a second time: a broken comment must not hide the original error. */
@@ -111,13 +116,27 @@ function removePreview(pr) {
 
 // --- Test cases --------------------------------------------------------------------------------------------------
 
+/**
+ * Throws if any part of the path from the checkout root down to `path` is a symlink: a test case could otherwise make
+ * the preview read files of the runner outside the checkout (and publish them as pages or notes).
+ */
+function assertNoSymlink(path) {
+	const parts = relative(root, path).split(sep);
+	for (let i = 1; i <= parts.length; i++) {
+		const part = join(root, ...parts.slice(0, i));
+		if (existsSync(part) && lstatSync(part).isSymbolicLink()) throw new Error(`Test case path is a symlink: ${relative(root, part)}`);
+	}
+}
+
+/** All regular files below `dir`; throws on a symlink anywhere in a test case. */
 function filesBelow(dir) {
 	if (!existsSync(dir)) return [];
+	assertNoSymlink(dir);
 	const out = [];
 	for (const name of readdirSync(dir)) {
 		const full = join(dir, name);
-		const info = statSync(full);
-		// Only regular files and folders; symlinks in a test case could point outside the checkout.
+		const info = lstatSync(full);
+		if (info.isSymbolicLink()) throw new Error(`Test case path is a symlink: ${relative(root, full)}`);
 		if (info.isDirectory()) out.push(...filesBelow(full));
 		else if (info.isFile()) out.push(full);
 	}
@@ -126,7 +145,8 @@ function filesBelow(dir) {
 
 /** Case names from the diff against the base; each one must exist in the checkout (a case may have been deleted). */
 function casesOfPullRequest(base) {
-	const paths = run('git', ['diff', '--name-only', `${base}...HEAD`, '--', 'tests/acceptance'], { cwd: root }).split('\n').filter(Boolean);
+	// -z: paths with umlauts would otherwise come quoted; --no-renames: a move between cases lists both paths.
+	const paths = run('git', ['diff', '--name-only', '-z', '--no-renames', `${base}...HEAD`, '--', 'tests/acceptance'], { cwd: root }).split('\0').filter(Boolean);
 	return changedCases(paths).filter((c) => existsSync(join(root, 'tests', 'acceptance', c)));
 }
 
@@ -201,12 +221,9 @@ function prepareObsidianConfig(dir, { cases, serverUrl, secretId }) {
 	writeFileSync(join(dir, '.config', 'obsidian', 'obsidian.json'), JSON.stringify({ vaults: { [vaultId]: { path: '/config/vault', ts: Date.now(), open: true } } }));
 
 	const vault = join(dir, 'vault');
-	const pluginDir = join(vault, '.obsidian', 'plugins', PLUGIN);
-	mkdirSync(pluginDir, { recursive: true });
-	for (const f of PLUGIN_FILES) cpSync(join(root, f), join(pluginDir, f));
-	writeFileSync(join(pluginDir, 'data.json'), JSON.stringify({ serverUrl, username: NC_USER, appPasswordSecretId: secretId }, null, '\t'));
-	writeFileSync(join(vault, '.obsidian', 'community-plugins.json'), JSON.stringify([PLUGIN]));
-
+	// Test cases first, the plugin last: a case may bring settings in .obsidian/, but never replaces the plugin under
+	// test, its settings or the list of enabled plugins. Several cases share the vault; a later case (higher number)
+	// overwrites files of an earlier one.
 	for (const name of cases) {
 		const caseDir = join(root, 'tests', 'acceptance', name);
 		const vaultFiles = join(caseDir, 'vault');
@@ -218,9 +235,16 @@ function prepareObsidianConfig(dir, { cases, serverUrl, secretId }) {
 		// Markdown files directly in the vault root are not synced (architecture §6.1), so the guides stay local.
 		for (const [lang, label] of [['en', 'EN'], ['de', 'DE']]) {
 			const guide = join(caseDir, `guide.${lang}.md`);
-			if (existsSync(guide)) cpSync(guide, join(vault, `${name.toUpperCase()} guide (${label}).md`));
+			if (!existsSync(guide)) continue;
+			assertNoSymlink(guide);
+			cpSync(guide, join(vault, `${name.toUpperCase()} guide (${label}).md`));
 		}
 	}
+	const pluginDir = join(vault, '.obsidian', 'plugins', PLUGIN);
+	mkdirSync(pluginDir, { recursive: true });
+	for (const f of PLUGIN_FILES) cpSync(join(root, f), join(pluginDir, f));
+	writeFileSync(join(pluginDir, 'data.json'), JSON.stringify({ serverUrl, username: NC_USER, appPasswordSecretId: secretId }, null, '\t'));
+	writeFileSync(join(vault, '.obsidian', 'community-plugins.json'), JSON.stringify([PLUGIN]));
 }
 
 function configureObsidian(pr, composeEnv, secretId, appPassword) {
@@ -237,19 +261,29 @@ async function deploy() {
 	const pr = Number(env('PR'));
 	const sha = env('SHA');
 	const host = env('PREVIEW_HOST');
-	const ports = previewPorts(pr);
+	let ports;
+	try { ports = previewPorts(pr); } catch {
+		// The port scheme has room for PR numbers 1-999 (ADR 0035).
+		await upsertComment(pr, `${COMMENT_MARKER}\n### PR preview: not available\n\nPreviews exist for pull requests 1 to 999 only (ports 10000+nr, ADR 0035).`);
+		console.log(`No preview for #${pr}: outside 1-999`);
+		return;
+	}
 	const info = { pr, sha, runUrl: env('RUN_URL'), host, repoUrl: env('REPO_URL'), ncUser: NC_USER, ncPassword: password(), cases: [] };
 	await tryComment(pr, renderComment({ ...info, status: 'deploying' }));
 	const work = mkdtempSync(join(tmpdir(), `onc-preview-${pr}-`));
 	try {
 		await waitForCi(sha);
-		runVisible('npm', ['ci', '--no-audit', '--no-fund'], { cwd: root });
-		runVisible('npm', ['run', 'build'], { cwd: root });
+		// Dependencies and build scripts of the pull request run without the API token.
+		const buildEnv = { ...process.env };
+		delete buildEnv.TOKEN;
+		runVisible('npm', ['ci', '--no-audit', '--no-fund'], { cwd: root, env: buildEnv });
+		runVisible('npm', ['run', 'build'], { cwd: root, env: buildEnv });
 		info.cases = casesOfPullRequest(env('BASE'));
 		console.log(`Test cases of this pull request: ${info.cases.join(', ') || 'none'}`);
 
 		const composeEnv = {
-			NC_VERSION: process.env.NC_VERSION ?? '35', PREVIEW_HOST: host,
+			// NC_VERSION comes from the environment if set; the default is in docker-compose.yml only.
+			PREVIEW_HOST: host,
 			NC_PORT: String(ports.nextcloud), OBSIDIAN_PORT: String(ports.obsidian), FILES_PORT: String(ports.files),
 			NC_ADMIN_PASSWORD: password(), NC_TEST_USER: NC_USER, NC_TEST_PASSWORD: info.ncPassword,
 		};
@@ -270,20 +304,24 @@ async function deploy() {
 		installApps(pr, composeEnv);
 		const appPassword = await seedNextcloud(pr, composeEnv, `http://127.0.0.1:${ports.nextcloud}`, info.cases);
 		configureObsidian(pr, composeEnv, secretId, appPassword);
-
-		await upsertComment(pr, renderComment({ ...info, status: 'ready' }));
-		console.log(`Preview of #${pr} is ready: https://${host}:${ports.obsidian}`);
 	} catch (e) {
 		console.error(e.message);
 		// The logs go into the job log before the containers are gone.
 		try { runVisible('docker', ['compose', '-p', projectName(pr), 'logs', '--tail', '150']); } catch { /* nothing started */ }
 		// A half-started preview is worse than none: it would look usable.
-		try { removePreview(pr); } catch { /* the cleanup job catches what is left */ }
-		await tryComment(pr, renderComment({ ...info, status: 'failed', error: e.message }));
+		let error = e.message;
+		try { removePreview(pr); } catch (down) {
+			error += `\nRemoving the preview failed as well (${down.message}); parts of it may still be running until the next push, the close of the pull request or the nightly cleanup.`;
+		}
+		await tryComment(pr, renderComment({ ...info, status: 'failed', error }));
 		process.exitCode = 1;
+		return;
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
+	// The preview is healthy; a failing comment does not take it down again, it only fails the job.
+	await upsertComment(pr, renderComment({ ...info, status: 'ready' }));
+	console.log(`Preview of #${pr} is ready: https://${host}:${ports.obsidian}`);
 }
 
 async function teardown() {
@@ -304,6 +342,8 @@ async function cleanup() {
 	const orphans = orphanedPreviews(previews, open);
 	console.log(`Previews: ${previews.join(', ') || 'none'}; without an open pull request: ${orphans.join(', ') || 'none'}`);
 	for (const pr of orphans) {
+		// Asked again right before deleting: the pull request may have been reopened since the list was read.
+		if ((await api('GET', `/pulls/${pr}`)).state === 'open') continue;
 		removePreview(pr);
 		await tryComment(pr, renderComment({ status: 'removed', pr, sha: '', runUrl: env('RUN_URL') }));
 	}
