@@ -2,7 +2,8 @@
 
 What this checks: the preview of this pull request works end to end. Obsidian opens in the browser with the plugin of
 the PR build already connected to the test Nextcloud, the test case is in place, and sync works in both directions.
-The links and the password are in the "PR preview: ready" comment of the pull request.
+The links are in the "PR preview: ready" comment of the pull request. Nextcloud: user `alice`, password
+`local-alice-pw` (admin: `admin` / `local-admin-pw`), the throwaway accounts of `scripts/dev-nextcloud/.env.example`.
 
 ## Starting state
 
@@ -22,7 +23,7 @@ The links and the password are in the "PR preview: ready" comment of the pull re
 3. Look at the file list.
    - **Success:** `ONC Preview` holds `ONC Preview` (landing page), `Preview check` and `Local note`.
    - **Failure:** `Preview check` is missing (the pull did not run) or there is a conflict copy.
-4. Open the Nextcloud link and sign in as `alice`. Open Collectives › ONC Preview.
+4. Open the Nextcloud link and sign in as `alice` / `local-alice-pw`. Open Collectives › ONC Preview.
    - **Success:** the pages `Preview check` and `Local note` are there, with the texts from the test case.
 5. In Obsidian, add a line to `Preview check`, then click the sync icon in the ribbon ("Sync now").
    - **Success:** a sync notice appears without errors; after reloading the page in Nextcloud, the new line is there.

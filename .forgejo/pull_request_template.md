@@ -19,6 +19,7 @@ no test case is needed.
 -->
 
 - Preview: https://192.168.6.138:<10000+pr> (Obsidian in the browser), http://192.168.6.138:<11000+pr> (Nextcloud)
+- Nextcloud: `alice` / `local-alice-pw`, admin `admin` / `local-admin-pw` (throwaway, `scripts/dev-nextcloud/.env.example`)
 - Guide: `tests/acceptance/onc-<issue>/guide.en.md` · `tests/acceptance/onc-<issue>/guide.de.md`
 
 ## Open points

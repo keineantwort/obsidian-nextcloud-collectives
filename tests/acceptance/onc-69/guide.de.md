@@ -2,7 +2,8 @@
 
 Was geprüft wird: Die Vorschau dieses Pull Requests funktioniert von Anfang bis Ende. Obsidian öffnet sich im
 Browser, das Plugin aus dem PR-Build ist bereits mit der Test-Nextcloud verbunden, der Testfall ist eingespielt, und
-der Sync funktioniert in beide Richtungen. Links und Passwort stehen im Kommentar „PR preview: ready“ des Pull Requests.
+der Sync funktioniert in beide Richtungen. Die Links stehen im Kommentar „PR preview: ready“ des Pull Requests. Nextcloud: Benutzer `alice`, Passwort
+`local-alice-pw` (Admin: `admin` / `local-admin-pw`), die Wegwerf-Konten aus `scripts/dev-nextcloud/.env.example`.
 
 ## Ausgangszustand
 
@@ -23,7 +24,7 @@ der Sync funktioniert in beide Richtungen. Links und Passwort stehen im Kommenta
 3. Die Dateiliste ansehen.
    - **Erfolg:** `ONC Preview` enthält `ONC Preview` (Startseite), `Preview check` und `Local note`.
    - **Fehler:** `Preview check` fehlt (der Pull lief nicht), oder es gibt eine Konfliktkopie.
-4. Den Nextcloud-Link öffnen und als `alice` anmelden. Collectives › ONC Preview öffnen.
+4. Den Nextcloud-Link öffnen und als `alice` / `local-alice-pw` anmelden. Collectives › ONC Preview öffnen.
    - **Erfolg:** Die Seiten `Preview check` und `Local note` sind da, mit den Texten aus dem Testfall.
 5. In Obsidian eine Zeile in `Preview check` ergänzen, dann auf das Sync-Symbol in der Seitenleiste klicken
    („Jetzt synchronisieren“).
