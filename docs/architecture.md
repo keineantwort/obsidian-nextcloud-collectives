@@ -126,6 +126,8 @@ Responses are checked strictly in `src/api/parse.ts`, but only for the fields th
 
 No `touch` after `PUT`: on every WebDAV write Collectives itself sets the last editor, sends notifications and updates `linkedPageIds`.
 
+The `If-Match` value is always sent strong and quoted: a stored weak ETag `W/"…"` (a compressing proxy adds `W/` on `GET` responses, `api-notes.md` §12) is normalized to `"…"` before sending, while the stored ETag itself keeps the form that was read. `If-Match` compares strongly (RFC 7232), so a weak value would never match and every push would fail with `412`.
+
 ## 5. Code structure
 
 ```

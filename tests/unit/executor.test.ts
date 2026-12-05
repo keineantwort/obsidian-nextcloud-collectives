@@ -988,6 +988,86 @@ describe('executeSync: push (local change, remote known unchanged)', () => {
 	});
 });
 
+describe('executeSync: push with a weak or stale stored ETag (ONC-72)', () => {
+	/** Local edit on top of REMOTE_V1 as base, the page state as an earlier run recorded it. */
+	async function localEditOnBase(h: Harness): Promise<string> {
+		const meta = metaOf(10);
+		const userText = `${toLocal(REMOTE_V1, meta)}Mein Zusatz\n`;
+		h.vault.seed(NOTE_PATH, userText);
+		await remember(h, NOTE, NOTE_PATH, REMOTE_V1);
+		return userText;
+	}
+
+	const PUSH = (): SyncOp => ({ kind: 'push', page: NOTE, path: NOTE_PATH, meta: metaOf(10), metaHash: META_HASH, metaChanged: false });
+
+	it('uploads with a strong If-Match when the stored ETag is weak, because a weak precondition can never match', async () => {
+		const h = harness();
+		const userText = await localEditOnBase(h);
+		// The stored ETag as a compressing proxy delivered it on a GET; the fake rejects every weak precondition.
+		h.state.pages['10'] = { ...stateOf(h, NOTE), remoteEtag: 'W/"e1"' };
+		h.dav.serve(NOTE, REMOTE_V1, '"e1"');
+		h.dav.weakGetEtags = true;
+
+		const result = await executeSync(plan([PUSH()]), h.deps);
+
+		expect(result).toEqual({ ...ZERO_RESULT, pushed: 1 });
+		expect(h.dav.puts()).toEqual([expect.objectContaining({ path: remotePagePath(NOTE), ifMatch: '"e1"' })]);
+		expect(h.dav.content(NOTE)).toBe(toRemote(userText));
+		expect(stateOf(h, NOTE)).toMatchObject({
+			remoteEtag: h.dav.etagOf(NOTE),
+			remoteMtime: UNCONFIRMED_REMOTE_MTIME,
+			baseHash: await sha256Hex(toRemote(userText)),
+		});
+	});
+
+	it('uploads with the stored strong ETag unchanged', async () => {
+		const h = harness();
+		const userText = await localEditOnBase(h);
+		h.dav.serve(NOTE, REMOTE_V1, '"e1"');
+
+		const result = await executeSync(plan([PUSH()]), h.deps);
+
+		expect(result).toEqual({ ...ZERO_RESULT, pushed: 1 });
+		expect(h.dav.puts()).toEqual([expect.objectContaining({ ifMatch: '"e1"' })]);
+		expect(h.dav.content(NOTE)).toBe(toRemote(userText));
+	});
+
+	it('keeps both versions in a conflict copy when the stored strong ETag is stale', async () => {
+		const h = harness();
+		const userText = await localEditOnBase(h);
+		h.dav.serve(NOTE, REMOTE_V2, '"e2"');
+
+		const result = await executeSync(plan([PUSH()]), h.deps);
+
+		expect(result).toEqual({ ...ZERO_RESULT, conflicts: 1 });
+		expect(h.dav.puts()).toEqual([expect.objectContaining({ ifMatch: '"e1"' })]);
+		expect(h.dav.content(NOTE)).toBe(REMOTE_V2);
+		expect(await h.vault.read(NOTE_PATH)).toBe(userText);
+		expect(await h.vault.read(NOTE_CONFLICT)).toBe(canonicalRemote(REMOTE_V2));
+		expect(stateOf(h, NOTE)).toMatchObject({ status: 'conflict', conflictPath: NOTE_CONFLICT });
+	});
+});
+
+describe('executeSync: remote ETags keep the form the server sent (ONC-72)', () => {
+	it('stores a weak ETag of a compressing proxy from a GET unchanged, because only the outgoing If-Match is normalized', async () => {
+		const h = harness();
+		const meta = metaOf(10);
+		h.vault.seed(NOTE_PATH, toLocal(REMOTE_V1, meta));
+		await remember(h, NOTE, NOTE_PATH, REMOTE_V1);
+		const newer = page(10, { timestamp: 2000, size: 30 });
+		h.dav.serve(newer, REMOTE_V2, '"e2"');
+		h.dav.weakGetEtags = true;
+
+		const result = await executeSync(
+			plan([{ kind: 'update', page: newer, path: NOTE_PATH, meta, metaHash: META_HASH, metaChanged: false }]),
+			h.deps,
+		);
+
+		expect(result).toEqual({ ...ZERO_RESULT, updated: 1 });
+		expect(stateOf(h, NOTE)).toMatchObject({ remoteEtag: 'W/"e2"' });
+	});
+});
+
 describe('executeSync: push with a metadata change', () => {
 	it('writes the new nc fields after the upload and stores the new metaHash', async () => {
 		const h = harness();

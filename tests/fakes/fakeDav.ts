@@ -1,5 +1,5 @@
 // Fake WebDAV with a remote file store, for the executor tests.
-import type { DavFile, DavWriteResult, PutPrecondition, WebdavClient } from '../../src/api/webdavClient';
+import { quoteEtag, type DavFile, type DavWriteResult, type PutPrecondition, type WebdavClient } from '../../src/api/webdavClient';
 import type { PageInfo } from '../../src/api/types';
 import { remotePagePath } from '../../src/mapping/paths';
 import { ConflictError, NotFoundError } from '../../src/util/errors';
@@ -15,8 +15,10 @@ export const UNCONFIRMED = { lastModified: 'Fri, 16 Oct 2026 12:30:00 GMT', date
 export interface DavRequest { method: 'GET' | 'PUT'; path: string; ifMatch: string | null; }
 
 /**
- * Fake WebDAV with a remote file store. GET returns body, ETag and headers of the stored file. PUT checks If-Match against
- * the stored ETag (ConflictError, i.e. HTTP 412, on mismatch), stores the body under a new ETag and is recorded.
+ * Fake WebDAV with a remote file store. GET returns body, ETag and headers of the stored file. PUT sends the precondition
+ * as `WebdavClient.put` does (strong and quoted via `quoteEtag`), rejects a weak If-Match like a strict server does
+ * (RFC 7232 strong comparison: a weak value can never match), otherwise checks it against the stored ETag
+ * (ConflictError, i.e. HTTP 412, on mismatch), stores the body under a new ETag and is recorded.
  * `beforePut` runs before the check of every PUT, so a test can change the remote as another client would.
  */
 export class FakeDav {
@@ -24,6 +26,8 @@ export class FakeDav {
 	readonly errors = new Map<string, Error>();
 	readonly requests: DavRequest[] = [];
 	beforePut: (() => void) | null = null;
+	/** GET responses carry the ETag with a leading `W/`, as a compressing proxy does on the response path (ONC-72). */
+	weakGetEtags = false;
 	private counter = 0;
 
 	readonly webdav: Pick<WebdavClient, 'get' | 'put'> = {
@@ -33,14 +37,16 @@ export class FakeDav {
 			if (error) throw error;
 			const file = this.files.get(path);
 			if (file === undefined) throw new NotFoundError(`Not found: ${path}`);
-			return { content: file.content, etag: file.etag, lastModified: file.lastModified, date: file.date };
+			const etag = this.weakGetEtags ? `W/${file.etag}` : file.etag;
+			return { content: file.content, etag, lastModified: file.lastModified, date: file.date };
 		},
 		put: async (path: string, content: string, precondition: PutPrecondition): Promise<DavWriteResult> => {
-			const ifMatch = 'ifMatch' in precondition ? precondition.ifMatch : null;
+			const ifMatch = 'ifMatch' in precondition ? quoteEtag(precondition.ifMatch) : null;
 			this.requests.push({ method: 'PUT', path, ifMatch });
 			this.beforePut?.();
 			const file = this.files.get(path);
 			if (file === undefined) throw new NotFoundError(`Not found: ${path}`);
+			if (ifMatch !== null && ifMatch.startsWith('W/')) throw new ConflictError(`Weak If-Match can never match: ${path}`);
 			if (ifMatch !== file.etag) throw new ConflictError(`Precondition failed for ${path}`);
 			this.counter++;
 			const etag = `"put-${this.counter}"`;

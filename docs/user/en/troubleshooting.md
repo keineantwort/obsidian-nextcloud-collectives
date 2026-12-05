@@ -87,3 +87,6 @@ In Obsidian's secret storage. The plugin settings only hold an ID that points to
 
 **The status bar shows `NC ✕`. What now?**
 The last sync failed. Run **Sync now** to see the message, and look in the log.
+
+**Every change becomes a conflict after a sync, although nobody else edits the note. What can I do?**
+With a reverse proxy in front of your Nextcloud, the version numbers (ETags) of `GET` responses can arrive weakened (`W/"…"`). Older plugin versions sent them unchanged; the server rejected every upload with "412" and every sync created a conflict copy. The current version corrects the values before the upload. If it still happens, update the plugin, look at the log, and report the problem.
