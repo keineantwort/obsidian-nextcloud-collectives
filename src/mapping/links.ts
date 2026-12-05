@@ -124,9 +124,18 @@ function serverAnchors(headings: readonly string[]): string[] {
 	return anchors;
 }
 
-/** Folds spaces and hyphens together: what a separator-insensitive heading lookup does not tell apart. */
+/**
+ * Folds spaces and hyphens together and ignores the case: what a separator- and case-insensitive heading lookup does
+ * not tell apart. Obsidian's lookup is not established (architecture §9.2), so only the destinations both readings
+ * share are mapped.
+ */
 function foldHeading(text: string): string {
-	return text.replace(/[\s-]+/g, '-');
+	return text.toLowerCase().replace(/[\s-]+/g, '-');
+}
+
+/** False where a wikilink cannot express the heading text (`|` separates the alias, brackets and newlines break it). */
+function wikilinkSafe(text: string): boolean {
+	return !/[[\]|\n]/.test(text);
 }
 
 function firstExact(headings: readonly string[], text: string): number {
@@ -139,23 +148,26 @@ function firstFold(headings: readonly string[], text: string): number {
 }
 
 /**
- * The heading text a server anchor addresses, or null where the anchor stays as it is: no heading generates it, or a
- * wikilink spelling could address a different heading first (later duplicates, and pairs like 'A B' and 'A-B').
+ * The heading text a server anchor addresses, or null where the anchor stays as it is: no heading generates it, a
+ * wikilink spelling could address a different heading first (later duplicates, and pairs like 'A B' and 'A-B'), or the
+ * text cannot be written as a wikilink (`|` and the like).
  */
 function headingForAnchor(anchor: string, headings: readonly string[] | undefined): string | null {
 	if (headings === undefined) return null;
 	const at = serverAnchors(headings).indexOf(anchor);
 	if (at === -1) return null;
 	const text = headings[at] ?? '';
+	if (!wikilinkSafe(text)) return null;
 	return firstExact(headings, text) === at && firstFold(headings, text) === at ? text : null;
 }
 
 /**
  * The server anchor of the heading a link text names, or null where the fragment stays (URL-encoded) as it is: the
- * headings are not known, no heading matches, or the exact and the separator-insensitive lookup give different pages.
+ * headings are not known, no heading matches, the exact and the separator- and case-insensitive lookup give different
+ * pages, or the heading text cannot be written as a wikilink.
  */
 function anchorForHeading(text: string, headings: readonly string[] | undefined): string | null {
-	if (headings === undefined) return null;
+	if (headings === undefined || !wikilinkSafe(text)) return null;
 	const exact = firstExact(headings, text);
 	if (exact !== firstFold(headings, text)) return null;
 	return exact === -1 ? null : serverAnchors(headings)[exact] ?? null;

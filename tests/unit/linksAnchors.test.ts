@@ -148,3 +148,31 @@ describe('two heading texts with the same slug base (architecture §9.2)', () =>
 		expect(linksToRemote('[[Handbuch/Prozesse/Prozesse#A-B]]', fromPair(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#A-B)');
 	});
 });
+
+describe('heading texts a wikilink cannot express (architecture §9.2)', () => {
+	const pipeIndex = new LinkIndex([
+		target(98, { title: 'Prozesse', remotePath: 'Prozesse/Readme.md', localPath: 'Handbuch/Prozesse/Prozesse.md', headings: ['Eingabe | Ausgabe', 'Abschnitt'] }),
+		target(101, { title: 'Onboarding', remotePath: 'Onboarding.md', localPath: 'Handbuch/Onboarding.md' }),
+	]);
+	const fromPipe = (id: number): LinkContext => ({ index: pipeIndex, sourceId: asPageId(id) });
+
+	it('keeps the anchor of a heading whose text contains a bar', () => {
+		expect(linksToLocal('[Prozesse](Prozesse/Readme.md?fileId=98#h-eingabe-ausgabe)', fromPipe(101))).toBe('[[Handbuch/Prozesse/Prozesse#h-eingabe-ausgabe]]');
+		expect(linksToRemote('[Prozesse](Handbuch/Prozesse/Prozesse.md#Eingabe%20%7C%20Ausgabe)', fromPipe(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#Eingabe%20%7C%20Ausgabe)');
+	});
+});
+
+describe('headings that differ only in case (architecture §9.2)', () => {
+	const caseIndex = new LinkIndex([
+		target(98, { title: 'Prozesse', remotePath: 'Prozesse/Readme.md', localPath: 'Handbuch/Prozesse/Prozesse.md', headings: ['Foo', 'foo'] }),
+		target(101, { title: 'Onboarding', remotePath: 'Onboarding.md', localPath: 'Handbuch/Onboarding.md' }),
+	]);
+	const fromCase = (id: number): LinkContext => ({ index: caseIndex, sourceId: asPageId(id) });
+
+	it('maps the first heading and keeps the later one, like the space/hyphen pair', () => {
+		expect(linksToLocal('[Prozesse](Prozesse/Readme.md?fileId=98#h-foo)', fromCase(101))).toBe('[[Handbuch/Prozesse/Prozesse#Foo]]');
+		expect(linksToLocal('[Prozesse](Prozesse/Readme.md?fileId=98#h-foo--1)', fromCase(101))).toBe('[[Handbuch/Prozesse/Prozesse#h-foo--1]]');
+		expect(linksToRemote('[[Handbuch/Prozesse/Prozesse#Foo]]', fromCase(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#h-foo)');
+		expect(linksToRemote('[[Handbuch/Prozesse/Prozesse#foo]]', fromCase(101))).toBe('[Prozesse](Prozesse/Readme.md?fileId=98#foo)');
+	});
+});
