@@ -44,7 +44,7 @@ Links written on the server (with the link picker of Collectives or by hand) bec
 Things to know:
 
 - Links to pages in another collective work too, as long as they point to the same server.
-- Anchors (`#heading`) are kept as they are. A link to a heading with spaces or special characters may not jump to the exact heading in Obsidian or in Collectives; the link to the page still works.
+- Links to a heading (`[[Page#Heading]]`) work in both directions: the plugin writes the anchor the server builds for the heading (for example `h-antrag-stellen` for `Antrag stellen` and `h-antrag-stellen--1` for the second heading with the same base) and converts it back to the heading text in the vault. Headings with spaces and umlauts jump to the right heading in Obsidian and in Collectives. Where the destination cannot be determined – a heading the plugin does not know, or two headings that a link text cannot tell apart – the anchor is left as it is; the link to the page still works.
 - Links that cannot be resolved (external links, pages you have no access to, files outside the collectives) are left as they are. A wikilink to a note outside the synced folders stays `[[…]]` in the page text.
 - Code blocks, inline code and the properties are never changed.
 - A wikilink to a page that only gets created in the same sync is converted in the next sync.

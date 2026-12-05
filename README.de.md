@@ -20,7 +20,7 @@ Installiere es aus den Community-Plugins von Obsidian (siehe [Installation](#ins
 - Seiten und ihre Hierarchie: Eine Seite mit Unterseiten ist ein Ordner mit einer gleichnamigen Notiz.
 - Neue, umbenannte, verschobene und gelöschte Seiten und Collectives in beide Richtungen. Vor dem Löschen auf dem Server fragt das Plugin nach, und gelöschte Seiten kommen in den Collectives-Papierkorb, wo du sie wiederherstellen kannst.
 - Emoji und Tags einer Seite in den Eigenschaften (Frontmatter) der Notiz, in beide Richtungen abgeglichen.
-- Links zwischen Seiten: Wikilinks im Vault, Collectives-Links auf dem Server.
+- Links zwischen Seiten: Wikilinks im Vault, Collectives-Links auf dem Server. Links auf eine Überschrift springen in beiden Apps zur Überschrift.
 - Anhänge (Bilder und andere eingebettete Dateien) in beide Richtungen, mit Größenlimit.
 - Konfliktkopien statt Überschreiben: Ändert sich die andere Seite erneut, wird die vorhandene Kopie aktualisiert statt weitere Kopien pro Synchronisierung anzulegen, und ein Dialog, in dem du entscheidest, welche Fassung bleibt.
 - Automatische Synchronisierung: beim Start, im Intervall, nachdem du aufgehört hast zu schreiben, und wenn du auf dem Handy zur App zurückkehrst.

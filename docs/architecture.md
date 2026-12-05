@@ -176,6 +176,7 @@ src/
     placement.ts          PURE: which page belongs to which folder (folder page, leaf, virtual folder page)
     locate.ts, treeIndex.ts   PURE: find the file of a page (`locatePage`), page tree queries
     linkIndex.ts          PURE: builds the link and attachment index of a pass (ADR 0020, 0021)
+    headings.ts           supplies the heading texts of a pass that the anchor mapping reads (ADR 0036)
     executor.ts           runs operations and updates the state (loop and dispatch)
     executorContent.ts    content operations (pull, push, conflict copies)
     executorStructure.ts  structure operations (create, rename, move, delete, restore, collectives)
@@ -189,7 +190,7 @@ src/
   mapping/
     paths.ts              remote structure ↔ vault paths, file name sanitising, conflict file names
     frontmatter.ts        read/write/remove frontmatter and nc_* fields
-    links.ts              link conversion in both directions
+    links.ts              link conversion in both directions, heading anchors included (ADR 0036)
     attachments.ts        attachment paths and embeds, `AttachmentIndex`
     tags.ts               tag names between Collectives and the `tags` property
     emoji.ts              "exactly one emoji" rule, offered emojis
@@ -418,7 +419,7 @@ Pull resolves all three forms (with and without `/index.php`). Push writes form 
 | Remote | Local |
 |---|---|
 | link with a resolvable `fileId` or page ID in the URL | `[[Vault/Path/Page\|Link text]]` (alias only if text ≠ title) |
-| anchor `#heading` | kept unchanged (URL-decoded): `[[Page#heading]]`; no slug → heading mapping |
+| anchor `#h-…` of the target page | `[[Page#heading text]]` from the target's heading texts; unchanged where no heading generates the anchor or a wikilink could address a different heading first ([ADR 0036](adr/0036-heading-anchor-mapping.md)) |
 | not resolvable / external | unchanged |
 | image `![](.attachments.123/image.png)` | `![[image.png]]` with the local path according to 9.4 |
 
@@ -428,7 +429,7 @@ Relative links and `fileId` resolve only within the same collective; links into 
 
 | Local | Remote |
 |---|---|
-| `[[Page]]`, `[[Page\|Alias]]`, `[[Page#H]]` to a synced page | form 1 (9.1), relative to the source file, with `fileId`; anchor URL-encoded |
+| `[[Page]]`, `[[Page\|Alias]]`, `[[Page#H]]` to a synced page | form 1 (9.1), relative to the source file, with `fileId`; the server anchor of the heading `H`, or the URL-encoded fragment unchanged where the destination is not established ([ADR 0036](adr/0036-heading-anchor-mapping.md)) |
 | wikilink to a file outside the sync area | the text stays as `[[…]]`, warning in the log |
 | `![[image.png]]` / `![](image.png)` to a local file | upload as attachment, link to `.attachments.{id}/…` |
 | Markdown links `[x](Page.md)` | treated like wikilinks (they come back as wikilinks) |
@@ -438,6 +439,8 @@ Round-trip tests are mandatory: `toLocal(toRemote(x)) == x` and `toRemote(toLoca
 Code blocks, inline code and frontmatter are excluded from the conversion.
 
 The conversion is pure (`src/mapping/links.ts`) and uses a `LinkIndex` built per pass from the remote list, the local scan and the path plan (`src/sync/linkIndex.ts`). All hashes (local and remote) go through the remote format with this context, so all three server spellings and a renamed target page hash the same. Wikilinks to pages created in the same run are converted in the following run.
+
+Heading anchors follow the rule of the Text app (`docs/api-notes.md` §13): `h-` plus the `slug` result of the heading text, `--1`, `--2` for later headings with the same slug base on the same page. Both directions map them over the heading texts of the target page, and only where the destination is established for an exact and a separator-insensitive lookup alike ([ADR 0036](adr/0036-heading-anchor-mapping.md)). The heading texts of a pass are supplied on demand from the notes and server texts it reads (`src/sync/headings.ts`); where they cannot be supplied, the anchor is left unchanged.
 
 ### 9.4 Local attachments
 
