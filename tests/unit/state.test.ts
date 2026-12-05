@@ -174,6 +174,18 @@ describe('serializeSyncState', () => {
 		const state = validState();
 		expect(parseSyncState(JSON.parse(serializeSyncState(state)))).toEqual(state);
 	});
+
+	it('keeps weak ETags of a compressing proxy unchanged through serialize and parse, so an existing state file needs no migration (ONC-72)', () => {
+		const state = validState();
+		state.pages['10']!.remoteEtag = 'W/"e1"';
+		state.pages['10']!.attachments[0]!.etag = 'W/"a1"';
+
+		const parsed = parseSyncState(JSON.parse(serializeSyncState(state)));
+
+		expect(parsed).toEqual(state);
+		expect(parsed?.pages['10']?.remoteEtag).toBe('W/"e1"');
+		expect(parsed?.pages['10']?.attachments[0]?.etag).toBe('W/"a1"');
+	});
 });
 
 describe('sync sentinels', () => {

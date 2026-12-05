@@ -1048,6 +1048,26 @@ describe('executeSync: push with a weak or stale stored ETag (ONC-72)', () => {
 	});
 });
 
+describe('executeSync: remote ETags keep the form the server sent (ONC-72)', () => {
+	it('stores a weak ETag of a compressing proxy from a GET unchanged, because only the outgoing If-Match is normalized', async () => {
+		const h = harness();
+		const meta = metaOf(10);
+		h.vault.seed(NOTE_PATH, toLocal(REMOTE_V1, meta));
+		await remember(h, NOTE, NOTE_PATH, REMOTE_V1);
+		const newer = page(10, { timestamp: 2000, size: 30 });
+		h.dav.serve(newer, REMOTE_V2, '"e2"');
+		h.dav.weakGetEtags = true;
+
+		const result = await executeSync(
+			plan([{ kind: 'update', page: newer, path: NOTE_PATH, meta, metaHash: META_HASH, metaChanged: false }]),
+			h.deps,
+		);
+
+		expect(result).toEqual({ ...ZERO_RESULT, updated: 1 });
+		expect(stateOf(h, NOTE)).toMatchObject({ remoteEtag: 'W/"e2"' });
+	});
+});
+
 describe('executeSync: push with a metadata change', () => {
 	it('writes the new nc fields after the upload and stores the new metaHash', async () => {
 		const h = harness();
