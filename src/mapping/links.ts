@@ -1,5 +1,6 @@
-// Page links between the Collectives format and Obsidian wikilinks (architecture §9.1–9.3, ADR 0008, ADR 0020). Pure: no Obsidian,
-// no network imports. The index of pages comes from the caller.
+// Page links between the Collectives format and Obsidian wikilinks (architecture §9.1–9.3, ADR 0008, ADR 0020, ADR 0036). Pure:
+// no Obsidian, no network imports. The index of pages comes from the caller.
+import slug from 'slug';
 import type { CollectiveId, PageId } from '../api/types';
 import { attachmentUrl, parseAttachmentUrl } from './attachments';
 import type { AttachmentIndex } from './attachments';
@@ -20,6 +21,10 @@ export interface LinkTarget {
 	remotePath: string;
 	/** Vault path of the note, or null if the page has no local file. */
 	localPath: string | null;
+	/** WebDAV folder of the collective, e.g. '.Collectives/Handbuch'; only the supply of headings reads it. */
+	collectivePath?: string;
+	/** Visible heading texts of the page in document order (Text extractHeadings); undefined = not known. */
+	headings?: string[];
 }
 
 /** Everything that is known about pages for link conversion. */
@@ -85,12 +90,87 @@ export class LinkIndex {
 		const named = this.byBase.get(pathKey(stem));
 		return named !== undefined && named.length === 1 ? named[0] : undefined;
 	}
+
+	/** Records the heading texts of a page (document order); a pass supplies them from the texts it reads. */
+	setHeadings(pageId: PageId, headings: string[]): void {
+		const target = this.byPageId.get(pageId);
+		if (target !== undefined) target.headings = headings;
+	}
 }
 
 /** The page whose text is converted. */
 export interface LinkContext {
 	index: LinkIndex;
 	sourceId: PageId;
+}
+
+// ---------------------------------------------------------------------------
+// Heading anchors (architecture §9.2/9.3, ADR 0020 and 0036)
+// ---------------------------------------------------------------------------
+
+/**
+ * The server anchor of every heading: `h-` + the `slug` result of the text and `--N` for the Nth heading with the same
+ * slug base (Text extractHeadings). `Slug` emits no '--', so a counter cannot collide with a first id.
+ */
+function serverAnchors(headings: readonly string[]): string[] {
+	const counter = new Map<string, number>();
+	const anchors: string[] = [];
+	for (const text of headings) {
+		const base = slug(text);
+		const seen = counter.get(base) ?? 0;
+		counter.set(base, seen + 1);
+		anchors.push(seen === 0 ? `h-${base}` : `h-${base}--${seen}`);
+	}
+	return anchors;
+}
+
+/**
+ * Folds spaces and hyphens together and ignores the case: what a separator- and case-insensitive heading lookup does
+ * not tell apart. Obsidian's lookup is not established (architecture §9.2), so only the destinations both readings
+ * share are mapped.
+ */
+function foldHeading(text: string): string {
+	return text.toLowerCase().replace(/[\s-]+/g, '-');
+}
+
+/** False where a wikilink cannot express the heading text (`|` separates the alias, brackets and newlines break it). */
+function wikilinkSafe(text: string): boolean {
+	return !/[[\]|\n]/.test(text);
+}
+
+function firstExact(headings: readonly string[], text: string): number {
+	return headings.indexOf(text);
+}
+
+function firstFold(headings: readonly string[], text: string): number {
+	const fold = foldHeading(text);
+	return headings.findIndex((heading) => foldHeading(heading) === fold);
+}
+
+/**
+ * The heading text a server anchor addresses, or null where the anchor stays as it is: no heading generates it, a
+ * wikilink spelling could address a different heading first (later duplicates, and pairs like 'A B' and 'A-B'), or the
+ * text cannot be written as a wikilink (`|` and the like).
+ */
+function headingForAnchor(anchor: string, headings: readonly string[] | undefined): string | null {
+	if (headings === undefined) return null;
+	const at = serverAnchors(headings).indexOf(anchor);
+	if (at === -1) return null;
+	const text = headings[at] ?? '';
+	if (!wikilinkSafe(text)) return null;
+	return firstExact(headings, text) === at && firstFold(headings, text) === at ? text : null;
+}
+
+/**
+ * The server anchor of the heading a link text names, or null where the fragment stays (URL-encoded) as it is: the
+ * headings are not known, no heading matches, the exact and the separator- and case-insensitive lookup give different
+ * pages, or the heading text cannot be written as a wikilink.
+ */
+function anchorForHeading(text: string, headings: readonly string[] | undefined): string | null {
+	if (headings === undefined || !wikilinkSafe(text)) return null;
+	const exact = firstExact(headings, text);
+	if (exact !== firstFold(headings, text)) return null;
+	return exact === -1 ? null : serverAnchors(headings)[exact] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,8 +263,9 @@ export function linksToLocal(remote: string, links: LinkContext | undefined): st
 			const target = resolveRemoteUrl(url, links.index, source);
 			if (target?.localPath == null || /[[\]|]/.test(text)) return whole;
 			const name = stripMd(target.localPath);
-			const anchor = anchorOf(url);
-			const heading = anchor === '' ? '' : `#${decodeAnchor(anchor)}`;
+			const fragment = anchorOf(url) === '' ? '' : decodeAnchor(anchorOf(url));
+			if (fragment === '') return text === target.title || text === '' ? `[[${name}]]` : `[[${name}|${text}]]`;
+			const heading = `#${headingForAnchor(fragment, target.headings) ?? fragment}`;
 			if (/[[\]|\n]/.test(heading)) return whole;
 			return text === target.title || text === '' ? `[[${name}${heading}]]` : `[[${name}${heading}|${text}]]`;
 		}),
@@ -268,9 +349,42 @@ function parseLocalMarkdownUrl(url: string): { path: string; heading: string | u
 	return { path: safeDecode(path), heading: hash === -1 ? undefined : decodeAnchor(url.slice(hash + 1)) };
 }
 
+/**
+ * The pages that anchor links in `text` point to — Collectives links of the remote format, or wikilinks and Markdown links
+ * of a note. Their heading texts must be known before the text is converted or hashed (architecture §9).
+ */
+export function anchorTargets(text: string, form: 'local' | 'remote', links: LinkContext): PageId[] {
+	const source = links.index.get(links.sourceId);
+	const found = new Set<PageId>();
+	mapProse(text, (prose) => {
+		if (form === 'remote') {
+			for (const match of prose.matchAll(MD_LINK)) {
+				const url = match[3] ?? '';
+				if (match[1] !== '' || anchorOf(url) === '') continue;
+				const target = resolveRemoteUrl(url, links.index, source);
+				if (target !== undefined) found.add(target.pageId);
+			}
+			return prose;
+		}
+		for (const match of prose.matchAll(WIKILINK)) {
+			if (match[1] !== '' || match[2] === undefined || match[3] === undefined || match[3] === '') continue;
+			const target = links.index.byLocalName(match[2], source?.localPath ?? '');
+			if (target !== undefined) found.add(target.pageId);
+		}
+		for (const match of prose.matchAll(MD_LINK)) {
+			const parsed = match[3] === undefined || match[1] !== '' ? null : parseLocalMarkdownUrl(match[3]);
+			if (parsed?.heading === undefined || parsed.heading === '') continue;
+			const target = links.index.byLocalName(parsed.path, source?.localPath ?? '');
+			if (target !== undefined) found.add(target.pageId);
+		}
+		return prose;
+	});
+	return [...found];
+}
+
 function remoteLink(source: LinkTarget, target: LinkTarget, text: string, heading: string | undefined, basePath: string): string | null {
 	if (/[[\]\n]/.test(text)) return null;
-	const anchor = heading === undefined || heading === '' ? '' : `#${encodeAnchor(heading)}`;
+	const anchor = heading === undefined || heading === '' ? '' : `#${anchorForHeading(heading, target.headings) ?? encodeAnchor(heading)}`;
 	if (source.collectiveId === target.collectiveId) {
 		const relative = relativePath(folderOf(source.remotePath), target.remotePath);
 		return `[${text}](${encodePath(relative)}?fileId=${target.pageId}${anchor})`;

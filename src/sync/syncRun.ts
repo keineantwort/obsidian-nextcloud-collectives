@@ -26,6 +26,7 @@ import type { VaultWriter } from './executor';
 import { scanLocal } from './localScanner';
 import type { LocalSnapshot, VaultReader } from './localScanner';
 import { buildLinkIndex } from './linkIndex';
+import { supplyHeadings } from './headings';
 import { indexFiles, locatePage } from './locate';
 import { planSync } from './planner';
 import type { PlannerBehaviour, PlannerInput, SyncPlan } from './planner';
@@ -143,7 +144,7 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 				remoteMeta,
 				paths,
 				dirty: deps.dirty(),
-				remoteChanged: await findRemoteChanged(state, remote, local, clients.webdav, deps.log, links),
+				remoteChanged: await findRemoteChanged(state, remote, local, deps.vault, clients.webdav, deps.log, links),
 				remoteTrash: await findRemoteTrash(state, remote, local, clients.collectives),
 				decisions,
 				behaviour: {
@@ -220,6 +221,7 @@ async function findRemoteChanged(
 	state: SyncState,
 	remote: RemoteSnapshot,
 	local: LocalSnapshot,
+	vault: VaultWriter,
 	webdav: Pick<WebdavClient, 'get'>,
 	log: Logger,
 	links: LinkIndex,
@@ -234,6 +236,7 @@ async function findRemoteChanged(
 		if (known.remoteMtime !== UNCONFIRMED_REMOTE_MTIME && page.timestamp === known.remoteMtime && page.size === known.remoteSize) continue;
 		try {
 			const file = await webdav.get(remotePagePath(page));
+			await supplyHeadings(file.content, 'remote', { index: links, sourceId: known.pageId }, { vault, webdav, log });
 			if ((await sha256Hex(canonicalRemote(file.content, { index: links, sourceId: known.pageId }))) !== known.baseHash) changed.add(known.pageId);
 		} catch (err) {
 			if (isRunFatal(err)) throw err;

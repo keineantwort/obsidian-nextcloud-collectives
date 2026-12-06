@@ -23,7 +23,7 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0017](0017-push-etag-confirmation-and-conflict-resolution.md) | Push: confirmed ETags, decision as a pure function, conflict resolution via the state | accepted, stale-choice check extended by 0027 |
 | [0018](0018-structure-multiple-passes-confirmations-and-placement.md) | Structure: multiple passes, confirmations as proposals, placement of new files | accepted |
 | [0019](0019-tags-emoji-push-and-tags-property.md) | Tags and emoji: push via the metaHash, the `tags` property stays page content | accepted |
-| [0020](0020-links-index-anchors-and-hash.md) | Links: page index, anchors unchanged, hash in the remote format | accepted |
+| [0020](0020-links-index-anchors-and-hash.md) | Links: page index, anchors unchanged, hash in the remote format | accepted, anchors superseded by 0036 |
 | [0021](0021-attachments-embeds-index-and-reconciliation.md) | Attachments: embeds via the index, reconciliation via ETags, step after the content | accepted |
 | [0022](0022-automation-mutex-login-flow-and-throttled-saving.md) | Automation: mutex with re-run flag, silent auto runs, Login Flow v2, throttled saving | accepted |
 | [0023](0023-release-version-check-log-and-ci.md) | Release: version check, log view, release CI | accepted, integration test trigger superseded by 0024 |
@@ -39,3 +39,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0033](0033-factory-go-label-triggers-paperclip.md) | The label `factory:go` hands an issue to the Paperclip factory (owner only) | accepted |
 | [0034](0034-attachment-conflict-copy-update-and-state-v2.md) | Update attachment conflict copies in place, sync state schema version 2 | accepted |
 | [0035](0035-pr-preview-with-manual-acceptance.md) | PR preview with manual acceptance: Obsidian in the browser, test Nextcloud and test case per pull request | accepted |
+| [0036](0036-heading-anchor-mapping.md) | Links: heading anchors mapped over the target's headings | accepted |

@@ -20,7 +20,7 @@ Install it from Obsidian's community plugins (see [Installation](#installation))
 - Pages and their hierarchy: a page with sub-pages is a folder with a note of the same name.
 - New, renamed, moved and deleted pages and collectives in both directions. Deleting on the server asks you first, and deleted pages go to the Collectives trash, where you can restore them.
 - Page emoji and tags in the note's properties (frontmatter), synced both ways.
-- Links between pages: Obsidian wikilinks in the vault, Collectives links on the server.
+- Links between pages: Obsidian wikilinks in the vault, Collectives links on the server. Links to a heading jump to the heading in both apps.
 - Attachments (images and other embedded files) in both directions, with a size limit.
 - Conflict copies instead of overwrites: if the other side changes again, the existing copy is updated instead of one more copy per sync, and a dialog to decide which version to keep.
 - Automatic sync: on startup, at an interval, after you stop editing, and when you return to the app on your phone.

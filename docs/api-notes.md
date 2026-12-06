@@ -220,3 +220,45 @@ Do not adopt: credential "encryption" with the key in `localStorage` (effectivel
 - **A compressing proxy can deliver `GET` ETags as weak validators.** Reported for a Nextcloud behind a reverse proxy that compresses responses: `GET` of a page returned `W/"…"` instead of `"…"`, the plugin stored that value as `remoteEtag`, and every `PUT` sent `If-Match: W/"…"`. `If-Match` compares with the strong comparison function (RFC 7232), so a weak validator can never match, each push failed with `412`, and every sync produced a conflict copy (ONC-72). Nextcloud itself issues strong ETags (`"…"`); the `W/` comes from the proxy on the response path.
 - **Countermeasure: normalize only the outgoing `If-Match` value.** `quoteEtag` sends the strong, quoted form (`W/"abc"` → `"abc"`) for the text `PUT` and the binary `PUT`; a leading `W/` is dropped and missing quotes are added. The stored ETag keeps the form that was read and existing `sync-state.json` files need no migration: the next push normalizes at send time. The 412 path is unchanged: a stale strong ETag still fails and the conflict handling applies, nothing is overwritten silently.
 - **Verification limits.** Not reproduced in our own test setup: neither the Docker test server nor the PR preview sits behind a compressing proxy, so the weak input is covered only by unit tests (fake WebDAV/HTTP that reject weak preconditions). Unverified: which proxy product and compression setting produces `W/`, whether `PROPFIND` responses are affected as well (the normalization applies to the stored value regardless of where it came from), and the desktop/mobile behaviour in Obsidian. The real-world confirmation is a push on an affected vault behind the proxy (manual case in `tests/acceptance/onc-72/`).
+
+## 13. Heading anchors of the Text app (ONC-40)
+
+Verified against versioned source; not reproduced against a live server in this step. Sources and versions:
+
+- Collectives renders pages with the Text app: `src/composables/useEditor.ts` / `useReader.ts` (Collectives v4.8.0) call
+  `window.OCA.Text.createEditor/createReader`, and the scroll to an anchor is `document.querySelector(document.location.hash)`.
+  Collectives' own end-to-end test `playwright/e2e/page-anchor-links.spec.ts` (v4.8.0) expects `h-heading-7` for `## Heading 7`.
+- The anchor ids come from Text `src/plugins/extractHeadings.ts` (identical in v33.0.3, v34.0.2, v35.0.3: first
+  `h-` + `slugify(text)`, every later heading with the same slug base `h-…--1`, `h-…--2`, …). The heading text is the text
+  content of the heading node. Headings with an empty text are ignored, and headings inside `details`/`blockquote` nodes are
+  not descended into ("their headings are hidden") — confirmed by Text's own unit test `extractHeadings.spec.js`.
+- `slugify` is the npm package `slug` (`src/plugins/slug.js` is `export { default as slugify } from 'slug'`; bundled as
+  **slug 11.0.1** in Text v33.0.3/v34.0.2 and **slug 12.0.1** in Text v35.0.3, from their `package-lock`). Both versions
+  produce the same results for all checked vectors (verified by running the bundled packages); the plugin uses `slug` 12.0.1.
+
+| Heading text | `slug` | Server anchor |
+|---|---|---|
+| `Überblick zur Größe` | `uberblick-zur-grosse` | `h-uberblick-zur-grosse` |
+| `Antrag stellen` | `antrag-stellen` | `h-antrag-stellen` |
+| `Antrag: stellen?` (second `antrag-stellen` on the page) | `antrag-stellen` | `h-antrag-stellen--1` |
+| `Größe & Umfang!` | `grosse-umfang` | `h-grosse-umfang` |
+| `Abschnitt`, `Abschnitt` | `abschnitt` | `h-abschnitt`, `h-abschnitt--1` |
+| `Heading 7` | `heading-7` | `h-heading-7` |
+
+Umlauts go to ASCII (`ü→u`, `ö→o`, `ä→a`, `ß→ss`), punctuation is removed, separator runs collapse: `slug` never emits `--`,
+so a `--N` counter cannot collide with a first id.
+
+Limits of this verification:
+
+- The Text/Collectives pairing per Nextcloud major (33, 34, 35) was not checked live; `scripts/dev-nextcloud/versions.sh`
+  records what each CI run actually installs. For older Collectives versions than the newest per tested major the rule is
+  unverified.
+- The extraction exceptions (empty headings, headings in `details`/`blockquote`) follow the source code; they were not
+  reproduced on a live server. The plugin's extractor mirrors them line-based (and not over Text's Markdown AST): where
+  the two disagree – headings in list items, nested `details` regions and the like – the `--N` counters of a page can
+  shift and an anchor can be assigned to the wrong heading text instead of merely staying unchanged ([ADR 0036](adr/0036-heading-anchor-mapping.md)).
+- The heading text is taken as the heading line is written (inline markup included). Whether Obsidian resolves a heading
+  link by exact text, and how far it ignores spaces versus hyphens (`A B` vs `A-B`) or the case of the text, is not
+  established; that is why the mapping is only applied where the exact and a separator- and case-insensitive reading give
+  the same destination ([ADR 0036](adr/0036-heading-anchor-mapping.md)). A heading text a wikilink cannot spell (a `|`
+  separates the alias) is not mapped at all: its anchor stays as it is.

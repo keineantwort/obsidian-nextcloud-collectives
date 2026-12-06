@@ -2,7 +2,10 @@
 // Obsidian-facing: shows notices and dialogs. The sync itself lives in src/sync/.
 import { Notice } from 'obsidian';
 import type { App } from 'obsidian';
+import { createApiClients } from './api/clients';
+import { normalizeServerUrl } from './api/connection';
 import { obsidianRequest } from './api/obsidianRequest';
+import type { WebdavClient } from './api/webdavClient';
 import { versionStatus, type ServerVersion } from './api/versionCheck';
 import type { Translator } from './i18n';
 import { toRemote } from './mapping/frontmatter';
@@ -12,6 +15,7 @@ import type { NcSettings } from './settings/types';
 import { applyResolution, countConflicts, listConflicts, withCurrentPaths } from './sync/conflicts';
 import type { ConflictChoice, ConflictEntry, ResolutionVault } from './sync/conflicts';
 import { DirtyQueue, suppressingWriter } from './sync/dirtyQueue';
+import { supplyHeadings } from './sync/headings';
 import { createObsidianVault } from './sync/obsidianVault';
 import { SyncScheduler } from './sync/scheduler';
 import type { AutoTrigger, Timers } from './sync/scheduler';
@@ -341,15 +345,24 @@ export class SyncController {
 
 	/**
 	 * Local and remote text in canonical remote format. The local text is null if the local file is not in the vault,
-	 * the remote is null if the conflict copy is not in the vault.
+	 * the remote is null if the conflict copy is not in the vault. Supplied like the sync hashes them, so the dialog
+	 * shows the same spelling the sync works with (architecture §9).
 	 */
 	private async loadConflictTexts(entry: ConflictEntry): Promise<{ local: string | null; remote: string | null }> {
 		const vault = createObsidianVault(this.host.app);
 		const links = this.linkContext(entry.pageId);
-		const local = vault.exists(entry.localPath) ? toRemote(await vault.read(entry.localPath), links) : null;
+		const supply = { vault, webdav: this.webdavForHeadings(), log: this.host.log };
+		let local: string | null = null;
+		if (vault.exists(entry.localPath)) {
+			const text = await vault.read(entry.localPath);
+			await supplyHeadings(text, 'local', links, supply);
+			local = toRemote(text, links);
+		}
 		const copy = entry.conflictPath;
 		if (copy === null || !vault.exists(copy)) return { local, remote: null };
-		return { local, remote: toRemote(await vault.read(copy), links) };
+		const copyText = await vault.read(copy);
+		await supplyHeadings(copyText, 'local', links, supply);
+		return { local, remote: toRemote(copyText, links) };
 	}
 
 	/**
@@ -370,7 +383,7 @@ export class SyncController {
 		const store = this.host.stateStore();
 		const state = await store.load();
 		if (state === null) return false;
-		const applied = await applyResolution({ vault: this.resolutionVault(), state, log: this.host.log, links: this.lastLinks ?? undefined }, entry.pageId, choice, {
+		const applied = await applyResolution({ vault: this.resolutionVault(), state, log: this.host.log, links: this.lastLinks ?? undefined, webdav: this.webdavForHeadings() }, entry.pageId, choice, {
 			localPath: entry.localPath,
 			expectedConflictPath: entry.conflictPath,
 			expectedBaseHash: entry.baseHash,
@@ -380,6 +393,44 @@ export class SyncController {
 		this.setLastState(state);
 		this.host.onStatusChange();
 		return true;
+	}
+
+	/**
+	 * WebDAV for the heading texts of link targets without a note, created on the first request that needs one (a target
+	 * whose note can be read never touches the network). A failed connection leaves the headings unknown; that is logged,
+	 * and the sync after the choice reports the difference again instead of hiding it.
+	 */
+	private webdavForHeadings(): Pick<WebdavClient, 'get'> {
+		let client: Promise<Pick<WebdavClient, 'get'> | undefined> | null = null;
+		return {
+			get: async (path: string) => {
+				client ??= this.createWebdav();
+				const real = await client;
+				if (real === undefined) throw new Error('no connection for heading texts');
+				return real.get(path);
+			},
+		};
+	}
+
+	/** The same WebDAV client the sync runs use, or undefined when there is no usable connection (logged). */
+	private async createWebdav(): Promise<Pick<WebdavClient, 'get'> | undefined> {
+		try {
+			const settings = this.host.settings();
+			const appPassword = await this.host.readPassword();
+			if (appPassword === null || appPassword === '') return undefined;
+			const options = {
+				baseUrl: normalizeServerUrl(settings.serverUrl),
+				username: settings.username.trim(),
+				appPassword,
+				request: obsidianRequest,
+				retry: true,
+			};
+			const userId = await createApiClients(options).collectives.getCurrentUserId();
+			return createApiClients(options, userId).webdav;
+		} catch (err) {
+			this.host.log.warn('WebDAV for the headings of link targets is unavailable', errorLogFields(err));
+			return undefined;
+		}
 	}
 
 	private linkContext(pageId: PageId): LinkContext | undefined {

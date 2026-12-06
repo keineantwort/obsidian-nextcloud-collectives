@@ -1,9 +1,11 @@
 // Conflict list and resolution (architecture §7.6, spec §7). No 'obsidian' import: trash and file access come through ResolutionVault.
 import type { CollectiveId, PageId } from '../api/types';
+import type { WebdavClient } from '../api/webdavClient';
 import { replaceNcMeta, toRemote } from '../mapping/frontmatter';
-import type { LinkIndex } from '../mapping/links';
+import type { LinkContext, LinkIndex } from '../mapping/links';
 import { sha256Hex } from '../util/hash';
 import type { Logger } from '../util/logger';
+import { supplyHeadings } from './headings';
 import { indexFiles, locatePage } from './locate';
 import type { Locatable } from './locate';
 import { UNCHECKED_LOCAL_MTIME, UNCONFIRMED_REMOTE_MTIME } from './state';
@@ -30,6 +32,16 @@ export interface ResolutionVault {
 	exists(path: string): boolean;
 	/** Moves a file to the trash per the user's Obsidian setting (app.fileManager.trashFile). */
 	trash(path: string): Promise<void>;
+}
+
+/** What a conflict resolution needs: the vault, and the page index of the last pass with the I/O to supply its headings. */
+export interface ResolutionDeps {
+	vault: ResolutionVault;
+	state: SyncState;
+	log: Logger;
+	links?: LinkIndex;
+	/** For the heading texts of link targets without a note (architecture §9); without it they stay unknown. */
+	webdav?: Pick<WebdavClient, 'get'>;
 }
 
 /** Status of a page that needs the user, or null. */
@@ -118,9 +130,12 @@ export interface ResolutionOptions {
  * Legacy fallback for states written before M4, where a conflict had baseHash ''. keepLocal takes the base from the
  * conflict copy, which must be read before it is trashed: the copy holds the remote text the conflict was recorded against.
  */
-async function withLegacyBase(vault: ResolutionVault, page: PageState, links: LinkIndex | undefined): Promise<PageState> {
-	if (page.baseHash !== '' || page.conflictPath === null || !vault.exists(page.conflictPath)) return page;
-	return { ...page, baseHash: await sha256Hex(toRemote(await vault.read(page.conflictPath), links && { index: links, sourceId: page.pageId })) };
+async function withLegacyBase(deps: ResolutionDeps, page: PageState): Promise<PageState> {
+	if (page.baseHash !== '' || page.conflictPath === null || !deps.vault.exists(page.conflictPath)) return page;
+	const links = deps.links === undefined ? undefined : { index: deps.links, sourceId: page.pageId };
+	const text = await deps.vault.read(page.conflictPath);
+	await supplyHeadings(text, 'local', links, deps);
+	return { ...page, baseHash: await sha256Hex(toRemote(text, links)) };
 }
 
 /**
@@ -131,7 +146,7 @@ async function withLegacyBase(vault: ResolutionVault, page: PageState, links: Li
  * The state itself keeps its localPath (see `options.localPath`).
  */
 export async function applyResolution(
-	deps: { vault: ResolutionVault; state: SyncState; log: Logger; links?: LinkIndex },
+	deps: ResolutionDeps,
 	pageId: PageId,
 	choice: ConflictChoice,
 	options: ResolutionOptions = {},
@@ -156,9 +171,13 @@ export async function applyResolution(
 		page = { ...prev, metaHash: '', localMtime };
 	}
 
-	const localHash = await sha256Hex(toRemote(await deps.vault.read(currentPath), deps.links && { index: deps.links, sourceId: pageId }));
+	// The hash must match the one the next run computes: like readLocal, the heading texts of the anchor links come first.
+	const links: LinkContext | undefined = deps.links === undefined ? undefined : { index: deps.links, sourceId: pageId };
+	const localText = await deps.vault.read(currentPath);
+	await supplyHeadings(localText, 'local', links, deps);
+	const localHash = await sha256Hex(toRemote(localText, links));
 	const trashPath = page.conflictPath;
-	const withBase = choice === 'keepLocal' ? await withLegacyBase(deps.vault, page, deps.links) : page;
+	const withBase = choice === 'keepLocal' ? await withLegacyBase(deps, page) : page;
 	deps.state.pages[key] = resolveConflict(withBase, choice, localHash);
 
 	if (trashPath !== null && deps.vault.exists(trashPath)) {

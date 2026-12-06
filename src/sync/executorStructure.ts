@@ -1,7 +1,7 @@
 // Structure operations of the sync executor (architecture §7.4): create, move, rename, trash and restore pages and collectives.
 // Imports nothing from 'obsidian': all vault access goes through VaultWriter.
 import type { CollectiveId, PageId, PageInfo } from '../api/types';
-import { readLocalFields, readNcMeta, replaceNcMeta, stripNcMeta, toLocal, toRemote } from '../mapping/frontmatter';
+import { readLocalFields, readNcMeta, replaceNcMeta, stripNcMeta, toLocal } from '../mapping/frontmatter';
 import type { NcMeta } from '../mapping/frontmatter';
 import { ncTitleFor, pathKey, sanitizeName } from '../mapping/paths';
 import { NotFoundError, errorLogFields, isRunFatal } from '../util/errors';
@@ -131,7 +131,7 @@ async function linkNewPage(deps: ExecutorDeps, page: PageInfo, collectiveId: Col
 		lastSyncedAt: now,
 	});
 	await deps.persist(deps.state);
-	const local = await readLocal(deps.vault, path, linkContext(deps, page.id));
+	const local = await readLocal(deps, path, linkContext(deps, page.id));
 	if (local.hash === remote.hash) {
 		deps.state.pages[String(page.id)] = { ...requireState(deps, page.id), localMtime: local.mtimeBefore };
 		return;
@@ -371,7 +371,7 @@ async function removeLocal(op: Op<'removeLocal'>, deps: ExecutorDeps, result: Sy
 		forgetPages(deps, [op.pageId]);
 		return true;
 	}
-	const hash = await sha256Hex(toRemote(await deps.vault.read(op.path), linkContext(deps, op.pageId)));
+	const { hash } = await readLocal(deps, op.path, linkContext(deps, op.pageId));
 	if (s.status === 'synced' && hash === s.baseHash) {
 		if (op.mode === 'obsidianTrash') await deps.vault.trash(op.path);
 		else await deps.vault.process(op.path, stripNcMeta);

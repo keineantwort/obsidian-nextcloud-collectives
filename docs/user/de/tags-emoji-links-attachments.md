@@ -44,7 +44,7 @@ Links, die auf dem Server entstanden sind (mit der Linkauswahl von Collectives o
 Gut zu wissen:
 
 - Links auf Seiten in einem anderen Collective funktionieren auch, solange sie auf denselben Server zeigen.
-- Anker (`#ueberschrift`) werden unverändert übernommen. Ein Link auf eine Überschrift mit Leer- oder Sonderzeichen springt in Obsidian oder Collectives unter Umständen nicht genau dorthin; der Link zur Seite funktioniert trotzdem.
+- Links auf eine Überschrift (`[[Seite#Überschrift]]`) funktionieren in beiden Richtungen: Das Plugin schreibt den Anker, den der Server für die Überschrift bildet (zum Beispiel `h-antrag-stellen` für `Antrag stellen` und `h-antrag-stellen--1` für die zweite Überschrift mit derselben Grundform) und übersetzt ihn im Vault zurück in den Überschriftstext. Überschriften mit Leerzeichen und Umlauten springen in Obsidian und in Collectives zur richtigen Überschrift. Wo das Ziel nicht feststeht – eine Überschrift, die das Plugin nicht kennt, zwei Überschriften, die ein Linktext nicht unterscheidet, oder ein Überschriftstext, den ein Link nicht schreiben kann (mit `|`) – bleibt der Anker, wie er ist; der Link zur Seite funktioniert trotzdem.
 - Links, die sich nicht auflösen lassen (externe Links, Seiten ohne Zugriff, Dateien außerhalb der Collectives), bleiben, wie sie sind. Ein Wikilink auf eine Notiz außerhalb der synchronisierten Ordner bleibt im Seitentext als `[[…]]` stehen.
 - Code-Blöcke, Inline-Code und die Eigenschaften werden nie verändert.
 - Ein Wikilink auf eine Seite, die erst in derselben Synchronisierung entsteht, wird bei der nächsten Synchronisierung umgewandelt.
