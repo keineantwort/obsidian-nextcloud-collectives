@@ -1,6 +1,6 @@
 # 0032 – The release workflow sets the tag
 
-- Status: accepted
+- Status: accepted, the manual start superseded by [0037](0037-release-on-every-push-to-main.md)
 - Date: 2026-10-31
 - Related: [0023](0023-release-version-check-log-and-ci.md), [docs/release.md](../release.md)
 

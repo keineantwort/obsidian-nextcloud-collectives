@@ -35,8 +35,9 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0029](0029-skip-integration-tests-for-documentation-on-main.md) | Skip the integration and nightly tests for documentation-only changes on main too | accepted |
 | [0030](0030-no-github-artifact-attestations.md) | No GitHub artifact attestations for the release files | accepted |
 | [0031](0031-declarative-settings-definitions.md) | Settings as declarative definitions for the settings search, classic rendering as fallback for Obsidian < 1.13 | accepted |
-| [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted |
+| [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted, manual start superseded by 0037 |
 | [0033](0033-factory-go-label-triggers-paperclip.md) | The label `factory:go` hands an issue to the Paperclip factory (owner only) | accepted |
 | [0034](0034-attachment-conflict-copy-update-and-state-v2.md) | Update attachment conflict copies in place, sync state schema version 2 | accepted |
 | [0035](0035-pr-preview-with-manual-acceptance.md) | PR preview with manual acceptance: Obsidian in the browser, test Nextcloud and test case per pull request | accepted |
 | [0036](0036-heading-anchor-mapping.md) | Links: heading anchors mapped over the target's headings | accepted |
+| [0037](0037-release-on-every-push-to-main.md) | The release workflow runs on every push to `main`; published versions skip on a push, partial ones fail | accepted |
