@@ -219,6 +219,7 @@ tests/
 scripts/
   dev-nextcloud/          docker compose test server with Collectives (several Nextcloud versions)
   ci/affects-tests.sh     whether a change affects the integration tests (integration.yml, nightly.yml)
+  release-decision.mjs    release.yml: release, skip or fail per event and publication state
   check-release.mjs       release consistency check (versions, CHANGELOG.md section)
   release-notes.mjs       release description from CHANGELOG.md for release.yml
   ci/wait-for-checks.mjs  release.yml waits for the checks of the commit

@@ -64,6 +64,7 @@ The full list is in [AGENTS.md](AGENTS.md#hard-rules). The ones that surprise pe
 - One topic per pull request, split into meaningful commits.
 - `npm run build`, `npm run lint`, `npm test` and `npm run test:int` are green; new logic has tests.
 - The description says what changed, what you tested by hand (desktop, mobile) and what is left open ([template](.forgejo/pull_request_template.md)).
+- The merge to `main` runs the release workflow: only a raised version in `manifest.json` ships, without it the run ends with a successful skip and no artifact ([docs/release.md](docs/release.md)).
 - A change with a visible effect in Obsidian ships a test case with a guide in English and German in `tests/acceptance/onc-<issue>/` ([AGENTS.md › Manual acceptance](AGENTS.md#manual-acceptance)). For pull requests from this repository, the workflow `preview.yml` deploys a preview on the maintainer's LAN: Obsidian in the browser with the PR build, a test Nextcloud and the test case, linked in a comment on the pull request. Pull requests from forks get no preview; the maintainer checks them locally.
 - Never commit credentials; anonymize fixtures.
 
