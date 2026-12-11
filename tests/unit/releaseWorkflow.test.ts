@@ -1,0 +1,161 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain ES module without types (a release script)
+import { decideRelease } from '../../scripts/release-decision.mjs';
+
+type Facts = { event: string; version: string; tag: boolean; forgejoRelease: boolean; githubRelease: boolean; mirror: boolean };
+type Decision = { action: string; reason: string };
+const decide = decideRelease as (facts: Facts) => Decision;
+
+const VERSION = '1.2.3';
+const base: Facts = { event: 'push', version: VERSION, tag: false, forgejoRelease: false, githubRelease: false, mirror: false };
+const facts = (overrides: Partial<Facts>): Facts => ({ ...base, ...overrides });
+
+const script = new URL('../../scripts/release-decision.mjs', import.meta.url).pathname;
+const cli = (event: string, tag: boolean, forgejoRelease: boolean, githubRelease: boolean, mirror: boolean) =>
+	spawnSync(process.execPath, [script, event, VERSION, String(Number(tag)), String(Number(forgejoRelease)), String(Number(githubRelease)), String(Number(mirror))], { encoding: 'utf8' });
+
+const workflow = readFileSync(new URL('../../.forgejo/workflows/release.yml', import.meta.url), 'utf8');
+
+describe('decideRelease: a new version', () => {
+	it('releases a version with none of tag, Forgejo release or GitHub release present', () => {
+		const result = decide(facts({}));
+		expect(result.action).toBe('release');
+		expect(result.reason).toContain(VERSION);
+		expect(result.reason).toMatch(/not published yet/i);
+	});
+
+	it('releases a new version even when a GitHub release exists while mirroring is off', () => {
+		const result = decide(facts({ githubRelease: true, mirror: false }));
+		expect(result.action).toBe('release');
+		expect(result.reason).toMatch(/not published yet/i);
+	});
+});
+
+describe('decideRelease: a completely published version', () => {
+	const published = facts({ tag: true, forgejoRelease: true });
+
+	it('skips a push run without building and explains that an unchanged version is not shipped', () => {
+		const result = decide(published);
+		expect(result.action).toBe('skip');
+		expect(result.reason).toMatch(/published already/i);
+		expect(result.reason).toMatch(/without a new version/i);
+		expect(result.reason).toMatch(/docs\/release\.md/);
+	});
+
+	it('skips a push run with mirroring only when the GitHub release exists too', () => {
+		expect(decide(facts({ ...published, mirror: true, githubRelease: true })).action).toBe('skip');
+		expect(decide(facts({ ...published, mirror: true })).action).toBe('fail');
+	});
+
+	it('fails a manual run and tells the maintainer to raise the version', () => {
+		const result = decide(facts({ ...published, event: 'workflow_dispatch' }));
+		expect(result.action).toBe('fail');
+		expect(result.reason).toMatch(/raise the version/i);
+		expect(result.reason).toContain(VERSION);
+	});
+
+	it('treats any event other than push as a manual start', () => {
+		expect(decide(facts({ ...published, event: 'schedule' })).action).toBe('fail');
+		expect(decide(facts({ ...published, event: '' })).action).toBe('fail');
+	});
+});
+
+describe('decideRelease: every partial publication state', () => {
+	const partials: Array<{ name: string; facts: Facts; existing: string; missing: string }> = [
+		{ name: 'only the tag exists (failed rollback)', facts: facts({ tag: true }), existing: 'tag', missing: 'Forgejo release' },
+		{ name: 'only the Forgejo release exists', facts: facts({ forgejoRelease: true }), existing: 'Forgejo release', missing: 'tag' },
+		{ name: 'tag and Forgejo release, GitHub release missing while mirroring', facts: facts({ tag: true, forgejoRelease: true, mirror: true }), existing: 'tag, Forgejo release', missing: 'GitHub release' },
+		{ name: 'tag and GitHub release, Forgejo release missing while mirroring', facts: facts({ tag: true, githubRelease: true, mirror: true }), existing: 'tag, GitHub release', missing: 'Forgejo release' },
+		{ name: 'Forgejo and GitHub release, tag missing while mirroring', facts: facts({ forgejoRelease: true, githubRelease: true, mirror: true }), existing: 'Forgejo release, GitHub release', missing: 'tag' },
+		{ name: 'only the GitHub release exists while mirroring', facts: facts({ githubRelease: true, mirror: true }), existing: 'GitHub release', missing: 'tag, Forgejo release' },
+	];
+
+	for (const event of ['push', 'workflow_dispatch']) {
+		for (const partial of partials) {
+			it(`fails a ${event} run for ${partial.name} and names the leftovers`, () => {
+				const result = decide({ ...partial.facts, event });
+				expect(result.action).toBe('fail');
+				expect(result.reason).toContain(`existing: ${partial.existing}`);
+				expect(result.reason).toContain(`missing: ${partial.missing}`);
+				expect(result.reason).toMatch(/delete the leftovers by hand/i);
+				expect(result.reason).toMatch(/failed rollback/i);
+			});
+		}
+	}
+});
+
+describe('two rapid merges', () => {
+	it('skips the second run on the same version after the first one published it', () => {
+		const first = decide(facts({}));
+		expect(first.action).toBe('release');
+		const second = decide(facts({ tag: true, forgejoRelease: true }));
+		expect(second.action).toBe('skip');
+	});
+
+	it('releases a second, different version after the first one was published', () => {
+		const first = decide(facts({}));
+		expect(first.action).toBe('release');
+		const second = decide(facts({ version: '1.2.4' }));
+		expect(second.action).toBe('release');
+		expect(second.reason).toContain('1.2.4');
+	});
+
+	it('does not let a leftover from a failed rollback turn into a green skip on the next run', () => {
+		const afterFailedRollback = decide(facts({ tag: true }));
+		expect(afterFailedRollback.action).toBe('fail');
+	});
+});
+
+describe('release-decision.mjs CLI', () => {
+	it('prints the action to stdout and the reason to stderr, exiting 0 for a release and a skip', () => {
+		const release = cli('push', false, false, false, false);
+		expect(release.status).toBe(0);
+		expect(release.stdout.trim()).toBe('release');
+		expect(release.stderr).toContain(VERSION);
+
+		const skip = cli('push', true, true, false, false);
+		expect(skip.status).toBe(0);
+		expect(skip.stdout.trim()).toBe('skip');
+		expect(skip.stderr).toMatch(/published already/i);
+	});
+
+	it('exits 1 and prints the reason for a manual run on a published version', () => {
+		const result = cli('workflow_dispatch', true, true, false, false);
+		expect(result.status).toBe(1);
+		expect(result.stdout.trim()).toBe('fail');
+		expect(result.stderr).toMatch(/raise the version/i);
+	});
+
+	it('exits 1 and names the leftovers for a partial publication', () => {
+		const result = cli('push', true, true, false, true);
+		expect(result.status).toBe(1);
+		expect(result.stdout.trim()).toBe('fail');
+		expect(result.stderr).toContain('missing: GitHub release');
+	});
+});
+
+describe('release.yml step order for a skipped version', () => {
+	it('takes the decision before version consistency, hard checks, cache, npm ci and build', () => {
+		const decision = workflow.indexOf('      - name: Decide whether to release this version');
+		expect(decision).toBeGreaterThanOrEqual(0);
+		for (const marker of [
+			'      - name: Check that manifest.json, package.json and versions.json agree',
+			'      - name: Wait for the checks of this commit',
+			'      - uses: actions/cache@v4',
+			'      - name: Install dependencies',
+			'      - name: Build, lint and test',
+		]) {
+			const at = workflow.indexOf(marker);
+			expect(at, `${marker} is missing from release.yml`).toBeGreaterThan(decision);
+		}
+	});
+
+	it('runs cache, install and build only for the release decision', () => {
+		for (const marker of ['      - uses: actions/cache@v4', '      - name: Install dependencies', '      - name: Build, lint and test']) {
+			const step = workflow.slice(workflow.indexOf(marker));
+			expect(step.slice(0, step.indexOf('\n      - '))).toContain("if: steps.decide.outputs.action == 'release'");
+		}
+	});
+});
