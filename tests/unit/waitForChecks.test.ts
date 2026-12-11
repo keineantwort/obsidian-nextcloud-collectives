@@ -12,6 +12,16 @@ describe('wait-for-checks evaluate', () => {
 		expect(run([s('Release / release (workflow_dispatch)', 'pending'), s('CI / build-and-test (pull_request)', 'success')]).state).toBe('wait');
 	});
 
+	it('ignores its own pending status when the run was started by a push', () => {
+		const result = run([
+			s('Release / release (push)', 'pending'),
+			s('CI / build-and-test (push)', 'success'),
+			s('Integration (Nextcloud versions) / Nextcloud 35 (push)', 'success'),
+		]);
+		expect(result.state).toBe('done');
+		expect(result.soft).toEqual([]);
+	});
+
 	it('waits while a check is pending', () => {
 		const result = run([s('CI / build-and-test (push)', 'success'), s('Integration (Nextcloud versions) / Nextcloud 35 (push)', 'pending')]);
 		expect(result.state).toBe('wait');
@@ -36,5 +46,14 @@ describe('wait-for-checks evaluate', () => {
 
 	it('still waits for a pending soft check', () => {
 		expect(run([s('CI / build-and-test (push)', 'success'), s('CI / mirror-github (push)', 'pending')]).state).toBe('wait');
+	});
+
+	it('fails the push run when an integration check of the merge commit is red', () => {
+		const result = run([
+			s('CI / build-and-test (push)', 'success'),
+			s('Integration (Nextcloud versions) / Nextcloud 35 (push)', 'failure'),
+			s('Release / release (push)', 'pending'),
+		]);
+		expect(result).toMatchObject({ state: 'failed', problems: ['Integration (Nextcloud versions) / Nextcloud 35 (push)'] });
 	});
 });

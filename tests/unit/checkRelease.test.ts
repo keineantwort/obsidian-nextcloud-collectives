@@ -54,4 +54,18 @@ describe('release notes from CHANGELOG.md', () => {
 	it('makes the release check fail without notes for the version', () => {
 		expect(check({ ...ok, changelog: '# Changelog\n' })).toHaveLength(1);
 	});
+
+	it('names every inconsistent release file of a new version so the run stops before the tag', () => {
+		const broken = {
+			...ok,
+			pkg: { version: '1.2.2' },
+			versions: { '1.2.3': '1.0.0' },
+			changelog: '# Changelog\n',
+		};
+		const problems = check(broken);
+		expect(problems).toHaveLength(3);
+		expect(problems.join('\n')).toMatch(/package\.json/);
+		expect(problems.join('\n')).toMatch(/versions\.json/);
+		expect(problems.join('\n')).toMatch(/CHANGELOG\.md/);
+	});
 });
