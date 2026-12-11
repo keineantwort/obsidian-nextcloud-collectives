@@ -1,10 +1,16 @@
 name: Release
 
-# Started by hand ("Run workflow" on main). The version is read from manifest.json (no "v" prefix; Obsidian and BRAT
-# require this). If neither a tag nor a release of that version exists yet, the run builds, lints and tests, then sets the
-# tag on the built commit (by creating the Forgejo release) and attaches main.js, manifest.json and styles.css as single
-# files (docs/release.md). The section of the version in CHANGELOG.md becomes the description of the release.
+# Runs on every push to main (merges and direct pushes alike) and still by hand ("Run workflow" on main), ADR 0037. The
+# version is read from manifest.json (no "v" prefix; Obsidian and BRAT require this). Before cache, install and build the
+# run decides (scripts/release-decision.mjs): a version published completely ends a push run successfully with an
+# explanation (changes without a new version are not shipped) and fails a run started by hand; a partial publication
+# fails in both cases and names what to delete by hand. Otherwise the run checks the release files, waits for the checks
+# of the commit (CI, integration tests, mirror), builds, lints and tests, then sets the tag on the built commit (by
+# creating the Forgejo release) and attaches main.js, manifest.json and styles.css as single files (docs/release.md). The
+# section of the version in CHANGELOG.md becomes the description of the release.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 # Two runs at once would race for the same tag.
@@ -31,75 +37,89 @@ jobs:
             exit 1
           fi
 
-      # The npm cache needs the cache server of the runner (docs/ci-runner.md); without it the step only warns.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: npm-${{ runner.os }}-
-
-      - name: Install dependencies
-        run: npm ci --prefer-offline --no-audit --no-fund
-
       - name: Read the version from manifest.json
         run: echo "VERSION=$(node -p 'require("./manifest.json").version')" >> "$GITHUB_ENV"
 
-      - name: Check that manifest.json, package.json and versions.json agree, and CHANGELOG.md describes the version
-        run: node scripts/check-release.mjs
-
-      # Stops before the build if the version is released already (a tag, or a release on Forgejo or GitHub).
-      - name: Check that the version has no tag and no release yet
+      # Decides before cache and install: release the version, end a run from a push successfully when the version is
+      # published completely (tag and Forgejo release, plus the GitHub release while mirroring is on), or stop with what a
+      # partial publication leaves to delete by hand. The decision itself is scripts/release-decision.mjs (ADR 0037).
+      - name: Decide whether to release this version
+        id: decide
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           MIRROR_REPO: ${{ vars.MIRROR_GITHUB_REPO }}
           MIRROR_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
         run: |
-          EXISTS=0
+          TAG=0
+          FORGEJO_RELEASE=0
+          GITHUB_RELEASE=0
+          MIRROR=0
           if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
-            echo "Tag ${VERSION} exists already." >&2
-            EXISTS=1
+            echo "Tag ${VERSION} exists already."
+            TAG=1
           fi
           CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/releases/tags/${VERSION}")
           case "$CODE" in
             404) ;;
-            200) echo "Forgejo release ${VERSION} exists already." >&2; EXISTS=1 ;;
+            200) echo "Forgejo release ${VERSION} exists already."; FORGEJO_RELEASE=1 ;;
             *) echo "Unexpected HTTP ${CODE} when looking for the Forgejo release ${VERSION}." >&2; exit 1 ;;
           esac
           if [ -n "$MIRROR_REPO" ]; then
+            MIRROR=1
             CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${MIRROR_TOKEN}" \
               -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${MIRROR_REPO}/releases/tags/${VERSION}")
             case "$CODE" in
               404) ;;
-              200) echo "GitHub release ${VERSION} exists already." >&2; EXISTS=1 ;;
+              200) echo "GitHub release ${VERSION} exists already."; GITHUB_RELEASE=1 ;;
               *) echo "Unexpected HTTP ${CODE} when looking for the GitHub release ${VERSION}." >&2; exit 1 ;;
             esac
           fi
-          if [ "$EXISTS" -ne 0 ]; then
-            echo "Raise the version in manifest.json (docs/release.md), or delete the old tag and release if it was a failed attempt." >&2
-            exit 1
-          fi
+          ACTION=$(node scripts/release-decision.mjs "${GITHUB_EVENT_NAME}" "${VERSION}" "$TAG" "$FORGEJO_RELEASE" "$GITHUB_RELEASE" "$MIRROR")
+          echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
+
+      # The skip decision above runs before this check: a broken CHANGELOG.md section of a published version must not
+      # make every push on main red.
+      - name: Check that manifest.json, package.json and versions.json agree, and CHANGELOG.md describes the version
+        if: steps.decide.outputs.action == 'release'
+        run: node scripts/check-release.mjs
 
       # A release is built from main only after the checks of the merge (CI, integration tests, mirror) are through; a red
       # one stops it. "latest" and the mirror may be red. Gives up after 60 minutes (scripts/ci/wait-for-checks.mjs).
       - name: Wait for the checks of this commit
+        if: steps.decide.outputs.action == 'release'
         env:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           TOKEN: ${{ github.token }}
         run: node scripts/ci/wait-for-checks.mjs "${GITHUB_SHA}"
 
+      # The npm cache needs the cache server of the runner (docs/ci-runner.md); without it the step only warns.
+      - uses: actions/cache@v4
+        if: steps.decide.outputs.action == 'release'
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+
+      - name: Install dependencies
+        if: steps.decide.outputs.action == 'release'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
       # Tag, name and description (the section of the version in CHANGELOG.md) for both release APIs; the tag is set on
       # the commit that was checked out and built.
       - name: Prepare the release description
+        if: steps.decide.outputs.action == 'release'
         run: node scripts/release-notes.mjs "${VERSION}" "${GITHUB_SHA}" > release.json
 
       - name: Build, lint and test
+        if: steps.decide.outputs.action == 'release'
         run: |
           npm run build
           npm run lint
           npm test
 
       - name: Verify release files
+        if: steps.decide.outputs.action == 'release'
         run: |
           for f in main.js manifest.json styles.css; do
             [ -s "$f" ] || { echo "Missing release file: $f" >&2; exit 1; }
@@ -107,11 +127,12 @@ jobs:
 
       # Creating the release sets the tag on the built commit (target_commitish in release.json).
       - name: Create Forgejo tag and release and upload the files
+        if: steps.decide.outputs.action == 'release'
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
         run: |
-          # From here on, the rollback step removes what this run created (the existence check above guarantees that
+          # From here on, the rollback step removes what this run created (the decision above guarantees that
           # tag and release did not exist before).
           echo "ROLLBACK_FORGEJO=1" >> "$GITHUB_ENV"
           # On an HTTP error, print status and server answer instead of failing silently.
@@ -130,7 +151,7 @@ jobs:
 
       # BRAT and the Obsidian store read the release from GitHub. Skipped until MIRROR_GITHUB_REPO is set.
       - name: Create GitHub release and upload the files
-        if: vars.MIRROR_GITHUB_REPO != ''
+        if: vars.MIRROR_GITHUB_REPO != '' && steps.decide.outputs.action == 'release'
         env:
           TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
           REPO: ${{ vars.MIRROR_GITHUB_REPO }}
