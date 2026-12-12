@@ -284,6 +284,7 @@ async function ensureFolders(deps: ExecutorDeps, folder: string): Promise<void> 
 async function saveConflictBytes(run: PageRun, rec: AttachmentState | undefined, path: string, data: ArrayBuffer): Promise<string> {
 	const updated = await updateConflictCopy(run, rec, data);
 	const copyPath = updated ?? (await writeConflictCopy(run, path, data));
+	run.deps.occupied.add(pathKey(copyPath));
 	run.deps.log.info(updated === null ? 'Attachment conflict copy created' : 'Attachment conflict copy updated', { pageId: run.pageId, path: copyPath });
 	run.result.conflicts++;
 	return copyPath;
