@@ -71,24 +71,40 @@ Passwörter stehen in dieser Datei).
 
 ## Mobil (Handy im LAN oder VPN)
 
+Die Konfliktkopie und das grüne Original der Desktop-Sequenz erreichen ein zweites Gerät nie: Die Kopie ist lokal und
+wird nicht synchronisiert, und ein geänderter lokaler Anhang wird nicht hochgeladen (ADR 0021). Eine frische Vault
+zeigt deshalb nur, was der Server hält. Die Schritte 10 und 11 wiederholen die Konfliktsequenz dort am Handy, wo die
+Vault-Dateien ersetzbar sind.
+
 8. In Obsidian auf dem Handy einen neuen, leeren Vault anlegen. `main.js`, `manifest.json` und `styles.css` über die
    Links im Kommentar nach `<Vault>/.obsidian/plugins/nextcloud-collectives/` laden und das Plugin aktivieren.
    - **Erfolg:** Das Plugin erscheint unter Community-Plugins und lässt sich aktivieren.
 9. In den Plugin-Einstellungen den Nextcloud-Link als Server eintragen und als `alice` anmelden (Login Flow).
    Dann „Jetzt synchronisieren“ ausführen.
-   - **Erfolg:** Der Ordner `ONC Preview` erscheint mit `Attachment note`, dem grünen `image.png` und genau einer
-     `image (Konflikt …).png`; geöffnet zeigt die Kopie das Server-Bild aus Schritt 6.
-   - **Fehler:** Mehr oder weniger Konfliktkopien, kein grünes `image.png` oder ein Sync-Fehler.
-10. Die Server-Datei im Nextcloud-Web-UI auf dem Handy ein weiteres Mal ändern (ein beliebiges Bild als `image.png`
-    hochladen, **Ersetzen**), dann auf dem Handy „Jetzt synchronisieren“ ausführen.
+   - **Erfolg:** Der Ordner `ONC Preview` erscheint mit `Attachment note` und `image.png`; das Bild zeigt das
+     Server-Bild aus Schritt 6 (nicht das grüne Quadrat), und es gibt keine Konfliktkopie.
+   - **Fehler:** `image.png` fehlt oder zeigt anderen Inhalt, es erscheint eine Konfliktkopie, obwohl in dieser Vault
+     nichts geändert wurde, oder die Synchronisierung meldet einen Fehler.
+10. Konflikt am Handy erzeugen: `ONC Preview/_attachments/Attachment note/image.png` über die Dateiverwaltung des
+    Geräts durch ein beliebiges anderes Bild ersetzen (iOS: Dateien › „Auf meinem iPhone“ › Obsidian › der Vault;
+    Android: eine Dateiverwaltung auf dem Vault-Ordner); die Einbettung in `Attachment note` muss unverändert bleiben.
+    Lässt sich der Vault-Ordner von außen nicht beschreiben, diesen Schritt auslassen und die Schritte 10–11 im Pull
+    Request als ungeprüft angeben. Danach in Nextcloud `image.png` noch einmal ersetzen (ein beliebiges Bild als
+    `image.png` hochladen, **Ersetzen**) und auf dem Handy „Jetzt synchronisieren“ ausführen.
+    - **Erfolg:** Neben `image.png` erscheint genau eine `image (Konflikt …).png`; `image.png` behält das eingesetzte
+      Bild, und die Kopie zeigt das gerade hochgeladene Server-Bild.
+    - **Fehler:** `image.png` zeigt jetzt das Server-Bild, es erscheint keine Kopie oder es erscheinen mehrere.
+11. `image.png` in Nextcloud noch einmal ändern (ein weiteres Bild, **Ersetzen**) und auf dem Handy „Jetzt
+    synchronisieren“ ausführen.
     - **Erfolg:** Dieselbe Kopie (gleicher Dateiname) zeigt jetzt das neueste Server-Bild; weiterhin genau eine Kopie;
-      das grüne `image.png` ist unverändert.
+      das lokale Bild ist unverändert.
     - **Fehler:** Es erscheint eine zweite Kopie, die Kopie behält das ältere Bild, oder die Synchronisierung meldet
       einen Fehler.
-11. Grenze, erwartet und erlaubt: Binäre Anhangs-Bytes lassen sich am Handy nicht zuverlässig bearbeiten; die
-    lokale Änderung und das Anlegen der Kopie werden hier deshalb nicht wiederholt. Die Desktop-Sequenz (Schritte
-    3–5) prüft das Anlegen, und die Unit-Regel beweist, dass die angelegte und aktualisierte Kopie als belegt vermerkt
-    wird (`occupied`).
+12. Grenze: Obsidian kann binäre Anhangs-Bytes am Handy nicht bearbeiten; die Änderung in Schritt 10 ist deshalb das
+    Ersetzen der ganzen Bilddatei und gelingt nicht auf jedem Gerät. Was ein Handy nie anzeigt, ist die Kopie der
+    Desktop-Sequenz (Schritte 5–6): Sie existiert nur in der Desktop-Vault. Die Desktop-Sequenz (Schritte 3–7) prüft
+    Anlegen und In-place-Update der Kopie; die Unit-Regel beweist, dass die angelegte und aktualisierte Kopie als
+    belegt vermerkt wird (`occupied`).
 
 ## Aufräumen
 

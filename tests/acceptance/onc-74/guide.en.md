@@ -69,22 +69,36 @@ unit regression additionally proves that a created or updated copy is recorded a
 
 ## Mobile (phone on the LAN or VPN)
 
+The conflict copy and the green original of the desktop sequence never reach a second device: the copy is local and is
+not synced, and a changed local attachment is not uploaded (ADR 0021). A fresh vault therefore only shows what the
+server holds. Steps 10 and 11 repeat the conflict sequence on the phone where the vault files can be replaced.
+
 8. Create a new empty vault in Obsidian on the phone. Download `main.js`, `manifest.json` and `styles.css` from the
    links in the comment into `<vault>/.obsidian/plugins/nextcloud-collectives/` and enable the plugin.
    - **Success:** the plugin appears under Community plugins and can be enabled.
 9. In the plugin settings, enter the Nextcloud link as the server and sign in as `alice` (Login Flow).
    Then run "Sync now".
-   - **Success:** the folder `ONC Preview` appears with `Attachment note`, the green `image.png` and exactly one
-     `image (Conflict …).png`; opening the copy shows the server image of step 6.
-   - **Failure:** more or fewer conflict copies, no green `image.png`, or a sync error.
-10. Change the server file one more time in the Nextcloud web UI on the phone (upload any image as `image.png`,
-    **Replace**), then run "Sync now" on the phone.
-    - **Success:** the same copy (same file name) now shows that newest server image; still exactly one copy; the green
-      `image.png` is unchanged.
+   - **Success:** the folder `ONC Preview` appears with `Attachment note` and `image.png`; the image shows the server
+     image you uploaded in step 6 (not the green square), and there is no conflict copy.
+   - **Failure:** `image.png` is missing or shows any other content, a conflict copy appears although nothing was
+     changed in this vault, or the sync reports an error.
+10. Conflict creation on the phone: overwrite `ONC Preview/_attachments/Attachment note/image.png` with any other image
+    of the device through the device's file manager (iOS: Files app › "On My iPhone" › Obsidian › the vault; Android: a
+    file manager on the vault folder); the embed in `Attachment note` must stay unchanged. If the vault folder cannot
+    be written from outside, skip this step and name steps 10–11 as unverified in the pull request. Then replace
+    `image.png` in Nextcloud once more (upload any image as `image.png`, **Replace**) and run "Sync now" on the phone.
+    - **Success:** exactly one `image (Conflict …).png` appears next to `image.png`, `image.png` keeps the image you
+      put there, and the copy shows the server image just uploaded.
+    - **Failure:** `image.png` now shows the server image, no copy appears, or several copies appear.
+11. Change `image.png` in Nextcloud one more time (another image, **Replace**) and run "Sync now" on the phone.
+    - **Success:** the same copy (same file name) now shows that newest server image; still exactly one copy; your
+      local image is unchanged.
     - **Failure:** a second copy appears, the copy keeps the older image, or the sync reports an error.
-11. Limitation, expected and allowed: binary attachment bytes cannot be edited reliably on a phone, so the local change
-    and the creation of the copy are not repeated here. The desktop sequence (steps 3–5) checks creation, and the unit
-    regression that the created and updated copy is recorded as taken (`occupied`).
+12. Limitation: Obsidian cannot edit binary attachment bytes on a phone, so the change in step 10 is a file replacement
+    of the whole image, and it is not possible on every device. What a phone never shows is the copy of the desktop
+    sequence (steps 5–6): it exists only in the desktop vault. The desktop sequence (steps 3–7) checks creation and
+    in-place update of the copy; the unit regression proves that a created or updated copy is recorded as taken
+    (`occupied`).
 
 ## Clean up
 
