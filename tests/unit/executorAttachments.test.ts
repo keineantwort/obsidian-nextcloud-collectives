@@ -6,6 +6,7 @@ import { AttachmentIndex, attachmentFolderFor, isAttachmentFile } from '../../sr
 import { replaceNcMeta } from '../../src/mapping/frontmatter';
 import type { NcMeta } from '../../src/mapping/frontmatter';
 import { LinkIndex } from '../../src/mapping/links';
+import { conflictPath, pathKey } from '../../src/mapping/paths';
 import { executeSync } from '../../src/sync/executor';
 import type { ExecutorDeps } from '../../src/sync/executor';
 import type { SyncOp, SyncPlan } from '../../src/sync/planner';
@@ -458,6 +459,49 @@ describe('attachments: conflict copies', () => {
 		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
 		expect(await h.text(COPY)).toBe('PNG-2');
 		expect(h.state().attachments).toEqual([]);
+	});
+
+	it('records a newly created conflict copy in occupied so a later same-run allocation skips it', async () => {
+		const h = await pulledPage();
+		// The original file was downloaded, but no conflict copy has been saved yet.
+		expect(h.deps.occupied.has(pathKey(COPY))).toBe(false);
+		h.vault.userEditBinary(`${FOLDER}/bild.png`, bytes('MEIN-PNG'));
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-2');
+
+		const result = await h.idle();
+
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(COPY)).toBe('PNG-2');
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+		expect(h.state().attachments[0]?.conflictPath).toBe(COPY);
+		expect(h.deps.occupied.has(pathKey(COPY))).toBe(true);
+		// conflictPath() is the allocator that consults occupied for conflict names in the same run.
+		const base = `${FOLDER}/bild.md`;
+		const candidate = conflictPath(base, 'Konflikt', h.deps.now(), h.deps.occupied);
+		const allocated = `${candidate.slice(0, -'.md'.length)}.png`;
+		expect(allocated).toBe(COPY);
+		expect(h.deps.occupied.has(pathKey(allocated))).toBe(true);
+	});
+
+	it('records an updated conflict copy in occupied even when earlier passes left it empty', async () => {
+		const h = await conflicted();
+		h.att.serve(REMOTE_FOLDER, 'bild.png', 'PNG-3');
+		// Simulate a fresh pass whose scan does not yet contain the copy: the update itself must register it.
+		h.deps.occupied.clear();
+		expect(h.deps.occupied.has(pathKey(COPY))).toBe(false);
+
+		const result = await h.idle();
+
+		expect(result.conflicts).toBe(1);
+		expect(await h.text(COPY)).toBe('PNG-3');
+		expect(await h.text(`${FOLDER}/bild.png`)).toBe('MEIN-PNG');
+		expect(h.state().attachments[0]).toMatchObject({ conflictPath: COPY, hash: await sha256HexBytes(bytes('PNG-3')) });
+		expect(h.deps.occupied.has(pathKey(COPY))).toBe(true);
+		const base = `${FOLDER}/bild.md`;
+		const candidate = conflictPath(base, 'Konflikt', h.deps.now(), h.deps.occupied);
+		const allocated = `${candidate.slice(0, -'.md'.length)}.png`;
+		expect(allocated).toBe(COPY);
+		expect(h.deps.occupied.has(pathKey(allocated))).toBe(true);
 	});
 });
 
