@@ -16,4 +16,5 @@ jobs:
       - name: Enqueued
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: echo "Issue #$ISSUE_NUMBER is in the factory queue."
+        run: |
+          echo "Issue #$ISSUE_NUMBER is in the factory queue."
