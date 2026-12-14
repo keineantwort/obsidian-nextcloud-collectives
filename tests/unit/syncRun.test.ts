@@ -914,20 +914,20 @@ describe('runSync: version check and debug log', () => {
 // ONC-34: scoped runs for few pages (ADR 0038).
 // ---------------------------------------------------------------------------
 
-describe('runSync: scoped runs for few pages (ADR 0038)', () => {
-	/** A dirty queue of the given files, as the controller hands it to the run (drain without keys, take with keys). */
-	function dirtyOf(...paths: string[]): { queue: DirtyQueue; dirty: (keys?: Iterable<string>) => Set<string>; taken: string[][] } {
-		const queue = new DirtyQueue();
-		for (const path of paths) queue.noteModified(path);
-		const taken: string[][] = [];
-		const dirty = (keys?: Iterable<string>): Set<string> => {
-			const got = keys === undefined ? queue.drain() : queue.take(keys);
-			taken.push([...got]);
-			return got;
-		};
-		return { queue, dirty, taken };
-	}
+/** A dirty queue of the given files, as the controller hands it to the run (drain without keys, take with keys). */
+function dirtyOf(...paths: string[]): { queue: DirtyQueue; dirty: (keys?: Iterable<string>) => Set<string>; taken: string[][] } {
+	const queue = new DirtyQueue();
+	for (const path of paths) queue.noteModified(path);
+	const taken: string[][] = [];
+	const dirty = (keys?: Iterable<string>): Set<string> => {
+		const got = keys === undefined ? queue.drain() : queue.take(keys);
+		taken.push([...got]);
+		return got;
+	};
+	return { queue, dirty, taken };
+}
 
+describe('runSync: scoped runs for few pages (ADR 0038)', () => {
 	it('runs content operations for the changed pages of the window only and leaves the other notes alone', async () => {
 		const server = new FakeNextcloud();
 		const vault = new MemoryVault();
@@ -1018,4 +1018,133 @@ describe('runSync: scoped runs for few pages (ADR 0038)', () => {
 		expect(outcome).toEqual({ kind: 'done', result: ZERO_RESULT, skips: [], openConflicts: 0, pages: 1 });
 		expect(describeSyncOutcome(outcome, createTranslator('en')).lines).toEqual(['Sync complete. The page is up to date.']);
 	});
+});
+
+// ---------------------------------------------------------------------------
+// PLA-58: supplementary ONC-34 cases whose observable result is missing above.
+// ---------------------------------------------------------------------------
+
+describe('runSync: supplementary scoped-run cases (ONC-34)', () => {
+	/** A second collective with a landing page and one child page, answered through the given RequestFn. */
+	function withSecondCollective(server: FakeNextcloud): { request: RequestFn; remotePath: string; text: string } {
+		const other = { id: 2, name: 'Anderes', slug: 'anderes', emoji: null, circleId: 'circle-2', level: 8, canEdit: true, trashTimestamp: null };
+		const landing = rawPage(299, 'Anderes', 'Readme.md', 0);
+		landing['collectivePath'] = '.Collectives/Anderes';
+		const child = rawPage(300, 'Fremd', 'Fremd.md', 299);
+		child['collectivePath'] = '.Collectives/Anderes';
+		const remotePath = '.Collectives/Anderes/Fremd.md';
+		const text = '# Fremd\n\nInhalt von Fremd\n';
+		server.davFiles.set('.Collectives/Anderes/Readme.md', { content: '# Anderes\n\nStartseite\n', etag: '"etag-299"' });
+		server.davFiles.set(remotePath, { content: text, etag: '"etag-300"' });
+		const request: RequestFn = async (req) => {
+			if (req.url === OCS + '/collectives') {
+				const res = await server.request(req);
+				const data = JSON.parse(res.text) as { ocs: { data: { collectives: unknown[] } } };
+				data.ocs.data.collectives.push(other);
+				return { ...res, text: JSON.stringify(data) };
+			}
+			if (req.url === OCS + '/collectives/2/pages') return ocs({ pages: [landing, child] });
+			if (req.url === OCS + '/collectives/2/tags') return ocs(TAGS_FIXTURE);
+			if (req.url === OCS + '/collectives/2/pages/trash') return ocs({ pages: [] });
+			return server.request(req);
+		};
+		return { request, remotePath, text };
+	}
+
+	it('uploads both pages edited within one debounce window', async () => {
+		const server = new FakeNextcloud();
+		const vault = new MemoryVault();
+		const stateFile = new FakeStateFile();
+		await runSync(makeDeps(server, vault, stateFile));
+		const textA = await editLocally(vault);
+		const page98Local = 'Handbuch/Prozesse/Prozesse.md';
+		vault.userEdit(page98Local, `${await vault.read(page98Local)}Geändert im selben Fenster\n`);
+		const textB = await vault.read(page98Local);
+		const { dirty } = dirtyOf(PAGE_102_LOCAL, page98Local);
+
+		const outcome = await runSync(makeDeps(server, vault, stateFile, { dirty, scope: { queued: true, targets: [] } }));
+
+		expect(outcome).toEqual({ kind: 'done', result: { ...ZERO_RESULT, pushed: 2 }, skips: [], openConflicts: 0, pages: 2 });
+		expect(server.davFiles.get(PAGE_102_REMOTE)?.content).toBe(toRemote(textA));
+		expect(server.davFiles.get('.Collectives/Handbuch/Prozesse/Readme.md')?.content).toBe(toRemote(textB));
+	});
+
+	it('leaves local and remote changes of another page standing until a full run', async () => {
+		const server = new FakeNextcloud();
+		const vault = new MemoryVault();
+		const stateFile = new FakeStateFile();
+		await runSync(makeDeps(server, vault, stateFile));
+		const page98Local = 'Handbuch/Prozesse/Prozesse.md';
+		const page98Remote = '.Collectives/Handbuch/Prozesse/Readme.md';
+		const localEdit = `${await vault.read(page98Local)}Lokal an B\n`;
+		vault.userEdit(page98Local, localEdit);
+		serverPage(server, 98)['timestamp'] = 1792139000;
+		server.davFiles.set(page98Remote, { content: '# Prozesse\n\nRemote an B\n', etag: '"etag-98-remote"' });
+		const serverTextB = server.davFiles.get(page98Remote)?.content;
+		const localTextA = await editLocally(vault);
+		const { dirty } = dirtyOf(PAGE_102_LOCAL, page98Local);
+
+		const scoped = await runSync(makeDeps(server, vault, stateFile, { dirty, scope: { queued: false, targets: [{ pageId: asPageId(102), key: pathKey(PAGE_102_LOCAL) }] } }));
+
+		expect(scoped).toEqual({ kind: 'done', result: { ...ZERO_RESULT, pushed: 1 }, skips: [], openConflicts: 0, pages: 1 });
+		expect(server.davFiles.get(PAGE_102_REMOTE)?.content).toBe(toRemote(localTextA));
+		expect(await vault.read(page98Local)).toBe(localEdit);
+		expect(server.davFiles.get(page98Remote)?.content).toBe(serverTextB);
+
+		// Both sides changed: the full run handles the pair as a conflict (architecture §7.3), it no longer leaves B standing.
+		const full = await runSync(makeDeps(server, vault, stateFile, { dirty: () => new Set<string>() }));
+
+		expect(full).toMatchObject({ kind: 'done', result: { conflicts: 1 }, openConflicts: 1 });
+		expect(await vault.read(page98Local)).toBe(localEdit);
+		expect(server.davFiles.get(page98Remote)?.content).toBe(serverTextB);
+		const copies = conflictFiles(vault).filter((path) => path.includes('Prozesse'));
+		expect(copies).toHaveLength(1);
+		expect(await vault.read(copies[0] ?? '')).toContain('Remote an B');
+	});
+
+	it('does not touch a page of another collective in a scoped run', async () => {
+		const server = new FakeNextcloud();
+		const vault = new MemoryVault();
+		const stateFile = new FakeStateFile();
+		const { request, remotePath, text } = withSecondCollective(server);
+		const deps = makeDeps(server, vault, stateFile, { request });
+		await runSync(deps);
+		const otherLocal = 'Anderes/Fremd.md';
+		const editedOther = `${await vault.read(otherLocal)}Auch geändert\n`;
+		vault.userEdit(otherLocal, editedOther);
+		const { dirty } = dirtyOf(PAGE_102_LOCAL, otherLocal);
+		const textA = await editLocally(vault);
+
+		const outcome = await runSync(makeDeps(server, vault, stateFile, { request, dirty, scope: { queued: false, targets: [{ pageId: asPageId(102), key: pathKey(PAGE_102_LOCAL) }] } }));
+
+		expect(outcome).toEqual({ kind: 'done', result: { ...ZERO_RESULT, pushed: 1 }, skips: [], openConflicts: 0, pages: 1 });
+		expect(server.davFiles.get(PAGE_102_REMOTE)?.content).toBe(toRemote(textA));
+		expect(server.davFiles.get(remotePath)?.content).toBe(text);
+		expect(await vault.read(otherLocal)).toBe(editedOther);
+	});
+
+	it('writes a conflict copy for a 412 on the target page and leaves another page alone', async () => {
+		const server = new FakeNextcloud();
+		const vault = new MemoryVault();
+		const stateFile = new FakeStateFile();
+		await runSync(makeDeps(server, vault, stateFile));
+		const localText = await editLocally(vault);
+		server.davFiles.set(PAGE_102_REMOTE, { content: '# Per WebDAV\n\nServer hat zwischenzeitlich geschrieben\n', etag: '"etag-102-remote"' });
+		serverPage(server, 102)['timestamp'] = 1792139000;
+		const page98Local = 'Handbuch/Prozesse/Prozesse.md';
+		vault.userEdit(page98Local, `${await vault.read(page98Local)}Auch lokal geändert\n`);
+		const untouched98 = await vault.read(page98Local);
+		const { dirty } = dirtyOf(PAGE_102_LOCAL, page98Local);
+
+		const outcome = await runSync(makeDeps(server, vault, stateFile, { dirty, scope: { queued: false, targets: [{ pageId: asPageId(102), key: pathKey(PAGE_102_LOCAL) }] } }));
+
+		expect(outcome).toMatchObject({ kind: 'done', result: { pushed: 0, conflicts: 1, failed: 0 }, openConflicts: 1, pages: 1 });
+		expect(await vault.read(PAGE_102_LOCAL)).toBe(localText);
+		const copies = conflictFiles(vault);
+		expect(copies).toHaveLength(1);
+		expect(await vault.read(copies[0] ?? '')).toContain('Server hat zwischenzeitlich geschrieben');
+		expect(await vault.read(page98Local)).toBe(untouched98);
+		expect(server.davFiles.get('.Collectives/Handbuch/Prozesse/Readme.md')?.content).not.toContain('Auch lokal geändert');
+	});
+
 });

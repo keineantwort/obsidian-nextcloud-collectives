@@ -557,6 +557,26 @@ describe('SyncController: scoped runs (ADR 0038)', () => {
 		});
 	});
 
+	it('keeps an automatic re-run scoped when it arrives during a running scoped command', async () => {
+		const first = gate();
+		runSyncMock.mockReturnValueOnce(first.promise).mockResolvedValue(done());
+		const { controller } = setup({ syncOnSave: true }, stateWith([statePage('Coll/A.md', 'synced', 10)]));
+		await controller.loadInitialState();
+		controller.startAutomation();
+
+		const running = controller.runPageFromUi('Coll/A.md');
+		await vi.advanceTimersByTimeAsync(0);
+		controller.noteUserChange('modify');
+		await vi.advanceTimersByTimeAsync(10_000);
+		first.release(done());
+		await running;
+
+		expect(scopes()).toEqual([
+			{ queued: false, targets: [{ pageId: asPageId(10), key: 'coll/a.md' }] },
+			{ queued: true, targets: [] },
+		]);
+	});
+
 	it('takes only the keys of the scope and leaves the rest of the dirty queue alone', async () => {
 		runSyncMock.mockImplementation(async (deps: SyncRunDeps) => {
 			expect([...deps.dirty(['coll/a.md'])]).toEqual(['coll/a.md']);
