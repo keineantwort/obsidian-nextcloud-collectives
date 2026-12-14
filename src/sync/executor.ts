@@ -55,6 +55,7 @@ async function applyOp(op: SyncOp, deps: ExecutorDeps, result: SyncResult): Prom
 		case 'create':
 		case 'createConflict':
 		case 'adopt':
+		case 'recover':
 		case 'update':
 		case 'push':
 		case 'updateMeta': {

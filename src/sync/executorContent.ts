@@ -2,7 +2,7 @@
 // Imports nothing from 'obsidian': all vault access goes through VaultWriter.
 import { isEtagConfirmed } from '../api/webdavClient';
 import type { PageId, PageInfo } from '../api/types';
-import { canonicalRemote, readPageId, replaceNcMeta, toLocal, toRemote, withMetaOnly } from '../mapping/frontmatter';
+import { canonicalRemote, readLocalFields, readPageId, replaceNcMeta, toLocal, toRemote, withMetaOnly } from '../mapping/frontmatter';
 import { linksToLocal } from '../mapping/links';
 import type { LinkContext } from '../mapping/links';
 import { conflictPath, pathKey, remotePagePath } from '../mapping/paths';
@@ -12,13 +12,13 @@ import { decideContent } from './decide';
 import type { ConflictStrategy, ContentAction } from './decide';
 import type { ExecutorDeps, VaultWriter } from './executorDeps';
 import { supplyHeadings } from './headings';
-import { decideMeta, pushLocalMeta } from './executorMeta';
+import { decideMeta, localMetaFromFields, pushLocalMeta } from './executorMeta';
 import type { LocalMeta, PushedMeta } from './executorMeta';
 import { livePage } from './executorScratch';
 import { markConflict, markSynced, metaFor, newPageState, remoteFields, unconfirmedRemote } from './pageState';
 import type { RemoteVersion } from './pageState';
 import type { SyncOp } from './planner';
-import { UNCONFIRMED_REMOTE_MTIME, isCollision } from './state';
+import { UNCHECKED_LOCAL_MTIME, UNCONFIRMED_REMOTE_MTIME, isCollision } from './state';
 import type { PageState } from './state';
 import type { SyncResult } from './types';
 
@@ -135,7 +135,7 @@ export async function readLocal(deps: ExecutorDeps, path: string, links?: LinkCo
 
 
 /** Content operations: they work on a linked page's file and text. */
-export type ContentOpKind = 'create' | 'createConflict' | 'adopt' | 'update' | 'push' | 'updateMeta';
+export type ContentOpKind = 'create' | 'createConflict' | 'adopt' | 'recover' | 'update' | 'push' | 'updateMeta';
 
 /** Runs one content operation and updates the counters. Returns true if the sync state changed. */
 export function applyContentOp(op: Extract<SyncOp, { kind: ContentOpKind }>, deps: ExecutorDeps, result: SyncResult): Promise<boolean> {
@@ -146,6 +146,8 @@ export function applyContentOp(op: Extract<SyncOp, { kind: ContentOpKind }>, dep
 			return createConflict(op, deps, result);
 		case 'adopt':
 			return adoptPage(op, deps, result);
+		case 'recover':
+			return recoverPage(op, deps, result);
 		case 'update':
 			return updatePage(op, deps, result);
 		case 'push':
@@ -233,6 +235,98 @@ async function adoptPage(op: Extract<SyncOp, { kind: 'adopt' }>, deps: ExecutorD
 		conflictPath: null,
 		lastSyncedAt: now,
 	});
+	return true;
+}
+
+/**
+ * Recovery of an unknown empty page whose create response was lost (ONC-36, ADR 0038): the local note is linked to the
+ * page and its text is sent. The remote content is read first: empty → the state is saved immediately and only then the
+ * text is uploaded; equal to the note → only the link; differing → the note is linked with a conflict copy of the remote
+ * text and nothing is overwritten. A 412 on the upload hands over to the normal update and conflict procedure.
+ */
+async function recoverPage(op: Extract<SyncOp, { kind: 'recover' }>, deps: ExecutorDeps, result: SyncResult): Promise<boolean> {
+	const remote = await fetchPage(deps, op.page);
+	const links = linkContext(deps, op.page.id);
+	const local = await readLocal(deps, op.path, links);
+	const now = deps.now().getTime();
+	// A new note may carry tags (or an emoji) already: they become the page's, like for a page just created (linkNewPage).
+	let meta = op.meta;
+	let hash = op.metaHash;
+	const fields = readLocalFields(local.text);
+	if (fields !== null && (fields.emoji !== null || (fields.tags?.length ?? 0) > 0)) {
+		const pushed = await pushLocalMeta({ page: op.page, meta, metaHash: hash }, localMetaFromFields(fields, op.meta.collectiveId, deps), deps, result);
+		({ meta, hash } = pushed);
+	}
+
+	if (remote.hash === (await sha256Hex(''))) {
+		// The create response was lost: the file gets its nc fields and the state is saved before the upload, so a failing
+		// upload cannot create the page twice (like linkNewPage).
+		await deps.vault.process(op.path, (cur) => replaceNcMeta(cur, metaFor(op.page, meta, op.path)));
+		deps.state.pages[String(op.page.id)] = newPageState(op.page, op.meta.collectiveId, remote, {
+			localPath: op.path,
+			localMtime: UNCHECKED_LOCAL_MTIME,
+			baseHash: remote.hash,
+			metaHash: hash,
+			status: 'synced',
+			conflictPath: null,
+			lastSyncedAt: now,
+		});
+		await deps.persist(deps.state);
+		// The nc fields are in the file now: only the mtime followed them, the text is unchanged.
+		const linked = await readLocal(deps, op.path, links);
+		if (linked.hash === remote.hash) {
+			deps.state.pages[String(op.page.id)] = { ...requireState(deps, op.page.id), localMtime: linked.mtimeBefore };
+			result.unchanged++;
+			return true;
+		}
+		const upload: ContentOp = { kind: 'push', page: op.page, path: op.path, meta, metaHash: hash, metaChanged: false };
+		let next: PageState;
+		try {
+			next = await uploadLocal(upload, requireState(deps, op.page.id), linked, remote.etag, deps, now, result);
+		} catch (err) {
+			if (!(err instanceof ConflictError)) throw err;
+			// The upload raced with another client (412): the page is known now and the update procedure of a linked page
+			// decides what happens with the text the other client left (architecture §7.4).
+			deps.log.info('Recovery upload rejected, remote changed: fetching again', { pageId: op.page.id });
+			return updatePage({ kind: 'update', page: op.page, path: op.path, meta, metaHash: hash, metaChanged: false }, deps, result);
+		}
+		deps.state.pages[String(op.page.id)] = next;
+		result.uploaded++;
+		return true;
+	}
+
+	const next = replaceNcMeta(local.text, metaFor(op.page, meta, op.path));
+	let mtime = local.mtimeBefore;
+	if (next !== local.text) {
+		mtime = await deps.vault.process(op.path, (cur) => replaceNcMeta(cur, metaFor(op.page, meta, op.path)));
+		result.metaUpdated++;
+	}
+	if (local.hash === remote.hash) {
+		// The remote already holds the note's text (a lost response after the upload): only the link was missing.
+		deps.state.pages[String(op.page.id)] = newPageState(op.page, op.meta.collectiveId, remote, {
+			localPath: op.path,
+			localMtime: mtime,
+			baseHash: remote.hash,
+			metaHash: hash,
+			status: 'synced',
+			conflictPath: null,
+			lastSyncedAt: now,
+		});
+		return true;
+	}
+	// The remote holds other content: it is kept, the note keeps its text, the difference settles in a conflict copy.
+	const copyPath = await writeConflictCopy(deps, op.page.id, op.path, remote.content);
+	deps.state.pages[String(op.page.id)] = newPageState(op.page, op.meta.collectiveId, remote, {
+		localPath: op.path,
+		localMtime: mtime,
+		baseHash: remote.hash,
+		metaHash: hash,
+		status: 'conflict',
+		conflictPath: copyPath,
+		lastSyncedAt: now,
+	});
+	deps.log.info('Conflict copy created', { pageId: op.page.id, path: copyPath });
+	result.conflicts++;
 	return true;
 }
 

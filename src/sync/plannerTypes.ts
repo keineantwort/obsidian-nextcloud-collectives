@@ -70,6 +70,9 @@ export type SyncOp =
 	| ({ kind: 'createConflict' } & PageOpBase)
 	/** Page not in state, but a local file carries its nc_page_id (state lost/reset): adopt. */
 	| ({ kind: 'adopt' } & PageOpBase)
+	/** Unknown empty page a lost POST response left behind, uniquely matched to a user file (ONC-36): link the file to the
+	 * page and upload its text. The executor checks the remote content first and never overwrites a non-empty page. */
+	| ({ kind: 'recover' } & PageOpBase)
 	/** Known page, remote mtime or size changed: fetch and compare. metaChanged = metaHash differs from the state. */
 	| ({ kind: 'update'; metaChanged: boolean } & PageOpBase)
 	/** Known page, remote unchanged since the state, local file changed: upload without fetching. */
