@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpRequest, HttpResponse, RequestFn } from '../../src/api/http';
-import { readPageId, toRemote } from '../../src/mapping/frontmatter';
+import { readPageId, stripNcMeta, toRemote } from '../../src/mapping/frontmatter';
 import { planSync } from '../../src/sync/planner';
 import { StateStore } from '../../src/sync/stateStore';
 import type { StateFile } from '../../src/sync/stateStore';
@@ -13,7 +13,7 @@ import type { SyncRunDeps } from '../../src/sync/syncRun';
 import { createTranslator } from '../../src/i18n';
 import { Logger } from '../../src/util/logger';
 import { MemoryVault } from '../fakes/memoryVault';
-import { asCollectiveId, asPageId, collective, inputFor, localFile, opsOf, page, remote, remoteCollective, startPage } from '../fakes/plannerFixtures';
+import { asCollectiveId, asPageId, collective, inputFor, localFile, opsOf, page, pageState, remote, remoteCollective, startPage, syncState } from '../fakes/plannerFixtures';
 
 const BASE = 'https://cloud.example.com';
 const OCS = BASE + '/ocs/v2.php/apps/collectives/api/v1.0';
@@ -62,7 +62,7 @@ class FakeNextcloud {
 	readonly davFiles = new Map<string, DavFileEntry>();
 	/** true: the next createPage POST creates the page but its response is lost. */
 	dropCreateResponse = false;
-	/** true: the first PUT after the lost POST is answered with 412. */
+	/** true: the first PUT after the lost POST loses the race against another client (412) and its text stays. */
 	preconditionRace = false;
 	private nextId = 900;
 	private putCount = 0;
@@ -137,7 +137,9 @@ class FakeNextcloud {
 		const file = this.davFiles.get(key);
 		if (file === undefined) return NOT_FOUND;
 		if (this.preconditionRace && !this.putFailed && key.endsWith('Recovered.md')) {
+			// Another client wrote between our GET and our PUT: its text lands and our If-Match is rejected (412).
 			this.putFailed = true;
+			this.davFiles.set(key, { content: 'Text des anderen Clients\n', etag: '"etag-other"' });
 			return PRECONDITION_FAILED;
 		}
 		if (req.headers['If-Match'] !== file.etag) return PRECONDITION_FAILED;
@@ -180,6 +182,8 @@ function makeDeps(server: FakeNextcloud, vault: MemoryVault, stateFile: FakeStat
 }
 
 const NOTE = 'Mein Text\n';
+/** What the note becomes on the server: the canonical remote format has no trailing newline (docs/architecture.md). */
+const NOTE_REMOTE = toRemote(NOTE);
 const NOTE_PATH = 'Handbuch/Recovered.md';
 
 function storedState(stateFile: FakeStateFile): SyncState {
@@ -219,8 +223,8 @@ describe('ONC-36: lost POST response and following sync', () => {
 		await runSync(deps);
 
 		expect(readPageId(await vault.read(NOTE_PATH))).toBe(lostId);
-		expect(toRemote(await vault.read(NOTE_PATH))).toBe(NOTE);
-		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe(NOTE);
+		expect(stripNcMeta(await vault.read(NOTE_PATH))).toBe(NOTE);
+		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe(NOTE_REMOTE);
 		expect(server.pageCount('Recovered')).toBe(1);
 		expect(vault.listFiles().filter((f) => f.path.includes('Konflikt'))).toEqual([]);
 		expect(Object.keys(storedState(stateFile).pages)).toContain(String(lostId));
@@ -272,6 +276,86 @@ describe('ONC-36: lost POST response and following sync', () => {
 		expect(opsOf(plan, 'createConflict').map((op) => op.page.id)).toContain(21);
 	});
 
+	it('does not link an unknown page that already has content', () => {
+		const candidate = page(11, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(1), size: 42 });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), candidate])]),
+			files: [localFile('Coll/Recovered.md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(opsOf(plan, 'createConflict').map((op) => op.page.id)).toContain(11);
+	});
+
+	it('does not link a landing page (parentId 0)', () => {
+		const landing = page(2, { title: 'Coll', fileName: 'Readme.md', parentId: asPageId(0) });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [landing])]),
+			state: syncState({ collectives: [{ collectiveId: asCollectiveId(1), name: 'Coll', localFolder: 'Coll' }], tags: { '1': [] } }),
+			files: [localFile('Coll/Coll.md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(opsOf(plan, 'createConflict').map((op) => op.page.id)).toContain(2);
+	});
+
+	it('does not claim the file an existing state collision holds', () => {
+		const heldPage = page(800, { title: 'Alt', fileName: 'Alt.md', parentId: asPageId(1) });
+		const candidate = page(11, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(1) });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), candidate, heldPage])]),
+			state: syncState({
+				collectives: [{ collectiveId: asCollectiveId(1), name: 'Coll', localFolder: 'Coll' }],
+				pages: [
+					pageState(startPage(), 1, 'Coll/Coll.md'),
+					pageState(heldPage, 1, 'Coll/Recovered.md', {
+						status: 'collision',
+						baseHash: '',
+						conflictPath: 'Coll/Recovered (Konflikt 2026-10-16 1430).md',
+					}),
+				],
+				tags: { '1': [] },
+			}),
+			files: [localFile('Coll/Coll.md', 1), localFile('Coll/Recovered.md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(opsOf(plan, 'createConflict').map((op) => op.page.id)).toContain(11);
+	});
+
+	it('does not link a note that has moved away from the page target', () => {
+		const candidate = page(11, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(1) });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), candidate])]),
+			files: [localFile('Coll/Anders.md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(opsOf(plan, 'create').map((op) => op.path)).toContain('Coll/Recovered.md');
+	});
+
+	it('leaves an unknown page with an unreachable parent to the old path: the note becomes a new page', () => {
+		const orphanPage = page(11, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(99) });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), orphanPage])]),
+			files: [localFile('Coll/Recovered.md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(plan.skips.map((s) => s.reason)).toContain('orphan');
+		expect(opsOf(plan, 'createRemote').map((op) => op.path)).toContain('Coll/Recovered.md');
+	});
+
 	it('does not link or overwrite a remote page that already has content', async () => {
 		const { server, vault, deps, lostId } = await afterLostPost();
 		lostPage(server, lostId)['size'] = 42;
@@ -286,6 +370,10 @@ describe('ONC-36: lost POST response and following sync', () => {
 
 	it('keeps an existing state collision on its current path and does not link a second unknown page', async () => {
 		const { server, vault, stateFile, deps, lostId } = await afterLostPost();
+		// Content on the server keeps the old collision path (the lost-POST rule needs size 0), so the first sync builds
+		// the state collision whose file the second sync must not claim again.
+		lostPage(server, lostId)['size'] = 42;
+		server.davFiles.set(`${HANDBUCH}/Recovered.md`, { content: 'Fremder Text\n', etag: '"etag-foreign"' });
 		await runSync(deps);
 		const collision = storedState(stateFile);
 		expect(collision.pages[String(lostId)]?.status).toBe('collision');
@@ -300,13 +388,19 @@ describe('ONC-36: lost POST response and following sync', () => {
 	});
 
 	it('does not overwrite a page whose upload raced with another client (412)', async () => {
-		const { server, vault, deps } = await afterLostPost();
+		const { server, vault, stateFile, deps, lostId } = await afterLostPost();
 		server.preconditionRace = true;
 
 		await runSync(deps);
 
-		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe('');
-		expect(readPageId(await vault.read(NOTE_PATH))).toBeNull();
+		// The state is saved before the upload, so the linkage stands even after the lost race: the text of the other
+		// client is never overwritten, the note keeps its text and the difference settles in a conflict copy.
+		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe('Text des anderen Clients\n');
+		expect(readPageId(await vault.read(NOTE_PATH))).toBe(lostId);
+		expect(stripNcMeta(await vault.read(NOTE_PATH))).toBe(NOTE);
+		expect(storedState(stateFile).pages[String(lostId)]?.status).toBe('conflict');
+		expect(vault.listFiles().filter((f) => f.path.includes('Konflikt'))).toHaveLength(1);
+		expect(server.pageCount('Recovered')).toBe(1);
 	});
 
 	it('carries the note emoji onto the linked page and keeps the local text', async () => {
@@ -317,7 +411,7 @@ describe('ONC-36: lost POST response and following sync', () => {
 		await runSync(deps);
 
 		expect(readPageId(await vault.read(NOTE_PATH))).toBe(lostId);
-		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe(NOTE);
+		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)?.content).toBe(NOTE_REMOTE);
 		expect(await vault.read(NOTE_PATH)).toContain('nc_emoji');
 	});
 });

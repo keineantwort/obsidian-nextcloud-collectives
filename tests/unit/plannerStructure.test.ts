@@ -115,8 +115,9 @@ describe('planSync: new local file', () => {
 	});
 
 	it('does not upload a file at the target path of a new remote page; the page gets a conflict copy instead', () => {
+		// size 42: the lost-POST rule (ONC-36) links an empty page to the file and uploads its text; the conflict copy stays for pages with content.
 		const plan = planFor({
-			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(30, { title: 'Neu', fileName: 'Neu.md', parentId: asPageId(1) })])]),
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(30, { title: 'Neu', fileName: 'Neu.md', parentId: asPageId(1), size: 42 })])]),
 			files: [...baseFiles(), localFile('Coll/Neu.md', null)],
 		});
 
