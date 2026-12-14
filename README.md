@@ -24,6 +24,7 @@ Install it from Obsidian's community plugins (see [Installation](#installation))
 - Attachments (images and other embedded files) in both directions, with a size limit.
 - Conflict copies instead of overwrites: if the other side changes again, the existing copy is updated instead of one more copy per sync, and a dialog to decide which version to keep.
 - Automatic sync: on startup, at an interval, after you stop editing, and when you return to the app on your phone.
+- Runs for a few pages: after pure text edits and with the command **Sync current page**, only the changed pages are sent or updated. Creating, renaming or deleting notes, and **Sync now**, sync the whole vault.
 - Sign-in with the browser (Nextcloud Login Flow) or with an app password. Your main password is never needed.
 - User interface in English and German.
 

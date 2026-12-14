@@ -11,6 +11,7 @@ Open the command palette (Ctrl/Cmd+P) and type "Nextcloud Collectives Sync". You
 | Command | What it does |
 |---|---|
 | **Sync now** | Syncs all collectives right away. Shows progress and a summary, and asks open questions (deletions, new collectives, the first sync of a vault with content). See [When the plugin syncs](sync.md#manual-runs). |
+| **Sync current page** | Syncs the page of the open note right away, without touching the other pages. A note that is not linked to a page yet: "This note is not linked to a synced page yet. Run “Sync now” to sync it."; a page with an open conflict points to **Show conflicts**. See [When the plugin syncs](sync.md#runs-for-a-few-pages). |
 | **Show conflicts** | Opens the conflict dialog. If there is no conflict: "There are no open conflicts." See [Conflicts](conflicts.md#the-conflict-dialog). |
 | **Set page emoji** | Opens the emoji dialog for the open note. Without an open note: "Open a note first." See [Emoji and tags](tags-emoji-links-attachments.md#setting-the-emoji). |
 | **Rename page** | Renames the page of the open note. For a page with sub-pages, the note and its folder are renamed together. |

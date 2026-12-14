@@ -88,7 +88,7 @@ Syncs when Obsidian becomes visible again, for example when you switch back to t
 Syncs a few seconds after you stopped editing a synced note. Creating, renaming, moving and deleting synced notes count as changes too. Obsidian saves automatically while you type, so there is no separate save action.
 
 - Default: on.
-- Each such sync is a full run over all collectives.
+- A window of only text edits syncs just the changed pages. Creating, renaming or deleting a note — or changing a note that is not a page yet — syncs the whole vault. See [Runs for a few pages](sync.md#runs-for-a-few-pages).
 
 ### Wait after the last change (seconds)
 

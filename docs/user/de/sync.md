@@ -4,7 +4,7 @@
 
 [Handbuch](README.md) › Wann synchronisiert wird
 
-Jede Synchronisierung ist ein voller Lauf: Das Plugin vergleicht alle Collectives auf dem Server mit dem Vault, in beide Richtungen. Es läuft immer nur ein Lauf auf einmal. Wird während eines Laufs eine Synchronisierung angestoßen, folgt danach noch ein Lauf.
+Jede Synchronisierung vergleicht die Collectives auf dem Server mit dem Vault, in beide Richtungen. Die meisten Läufe decken den ganzen Vault ab; Läufe nach reinen Textänderungen und der Befehl **Aktuelle Seite synchronisieren** synchronisieren nur die geänderten Seiten (siehe [Läufe für wenige Seiten](#läufe-für-wenige-seiten)). Es läuft immer nur ein Lauf auf einmal. Wird während eines Laufs eine Synchronisierung angestoßen, folgt danach noch ein Lauf.
 
 ## Auslöser
 
@@ -12,9 +12,9 @@ Jede Synchronisierung ist ein voller Lauf: Das Plugin vergleicht alle Collective
 |---|---|---|
 | Start | Etwa 2 Sekunden, nachdem Obsidian den Vault geladen hat. | [Beim Start synchronisieren](settings.md#beim-start-synchronisieren) (Standard: an) |
 | Intervall | Alle paar Minuten, solange Obsidian offen ist. | [Sync-Intervall (Minuten)](settings.md#sync-intervall-minuten) (Standard: 5, 0 = aus) |
-| Nach Änderungen | Einige Sekunden, nachdem du eine synchronisierte Notiz zuletzt geändert, angelegt, umbenannt oder gelöscht hast. Jede weitere Änderung startet die Wartezeit neu. | [Nach Änderungen synchronisieren](settings.md#nach-änderungen-synchronisieren) (Standard: an) und [Wartezeit nach der letzten Änderung (Sekunden)](settings.md#wartezeit-nach-der-letzten-änderung-sekunden) (Standard: 10) |
+| Nach Änderungen | Einige Sekunden, nachdem du eine synchronisierte Notiz zuletzt geändert, angelegt, umbenannt oder gelöscht hast. Jede weitere Änderung startet die Wartezeit neu. Nur ein Fenster mit Textänderungen synchronisiert die geänderten Seiten; Anlegen, Umbenennen oder Löschen synchronisiert den ganzen Vault. | [Nach Änderungen synchronisieren](settings.md#nach-änderungen-synchronisieren) (Standard: an) und [Wartezeit nach der letzten Änderung (Sekunden)](settings.md#wartezeit-nach-der-letzten-änderung-sekunden) (Standard: 10) |
 | Zurück im Vordergrund | Wenn Obsidian wieder sichtbar wird, zum Beispiel wenn du auf dem Handy zur App zurückkehrst. Höchstens einmal innerhalb von 30 Sekunden nach der letzten automatischen Anforderung. | [Bei Rückkehr zu Obsidian synchronisieren](settings.md#bei-rückkehr-zu-obsidian-synchronisieren) (Standard: an) |
-| Von Hand | Befehl **Jetzt synchronisieren**, das Symbol **Mit Nextcloud Collectives synchronisieren** in der Seitenleiste oder ein Klick auf die Statusleiste. | – |
+| Von Hand | Befehl **Jetzt synchronisieren**, das Symbol **Mit Nextcloud Collectives synchronisieren** in der Seitenleiste oder ein Klick auf die Statusleiste – immer der ganze Vault. Befehl **Aktuelle Seite synchronisieren** – nur die Seite der geöffneten Notiz. | – |
 
 Obsidian speichert beim Tippen automatisch, eine eigene Speichern-Aktion gibt es nicht. „Nach Änderungen“ wartet deshalb, bis du die eingestellte Zahl an Sekunden nicht mehr getippt hast.
 
@@ -48,6 +48,16 @@ Weitere Zeilen melden Konflikte, Seiten, die nicht geklappt haben, und andere Di
 Rückfragen wie „diese Seite auf dem Server löschen?“ öffnen bei einem Lauf von Hand einen Dialog; siehe [Struktur](structure.md#der-bestätigungsdialog).
 
 Startest du eine Synchronisierung, während eine läuft, siehst du „Es läuft bereits eine Synchronisierung. Sie läuft danach noch einmal.“
+
+## Läufe für wenige Seiten
+
+Der Befehl **Aktuelle Seite synchronisieren** und die Synchronisierung nach reinen Textänderungen synchronisieren nur die geänderten Seiten statt allem (die Änderung läuft an, sobald du die eingestellte Zahl an Sekunden nicht mehr getippt hast, wie jede andere Änderung auch).
+
+- **Nur die geänderten Seiten** werden geschrieben. Eine lokal geänderte Seite wird hochgeladen, eine auf dem Server geänderte Seite hier aktualisiert. Alles andere – andere Notizen, andere Collectives – bleibt unangetastet bis zur nächsten vollständigen Synchronisierung (**Jetzt synchronisieren**, Start, Intervall, Zurück in die App).
+- **Der ganze Vault, wenn es nicht schmal bleiben kann:** Im selben Änderungsfenster wurden Notizen angelegt, umbenannt oder gelöscht – oder eine geänderte Notiz ist noch keine Seite – dann läuft der ganze Vault. Dasselbe passiert, wenn eine geänderte Seite mehr bräuchte als eine Inhaltsaktualisierung (Umbenennen, Verschieben, eine Löschrückfrage): Du siehst „Diese Seite braucht eine vollständige Synchronisierung. Der ganze Tresor wird jetzt synchronisiert.“ und es folgt ein normaler voller Lauf.
+- **Der Befehl mit der geöffneten Notiz:** Er synchronisiert die Seite der Notiz, die du bearbeitest. Eine Notiz, die noch keine Seite ist, bekommt „Diese Notiz ist noch nicht mit einer synchronisierten Seite verknüpft. Starte „Jetzt synchronisieren“, um sie zu synchronisieren.“ und eine Seite mit offenem Konflikt verweist auf den Befehl **Konflikte anzeigen**. Beide Fälle ändern nichts.
+
+Solche Läufe lesen weiterhin die Seitenlisten aller Collectives (die braucht das Plugin für Links zwischen Seiten). Was sie sparen, ist die Arbeit je unberührter Seite: Inhalte übertragen, Anhänge prüfen, Löschungen prüfen. Deutlich schneller sind sie deshalb vor allem bei großen Seiten, vielen Anhängen oder langsamen Verbindungen; bei wenigen kleinen Seiten merkst du vielleicht keinen Unterschied.
 
 ## Automatische Läufe sind still
 

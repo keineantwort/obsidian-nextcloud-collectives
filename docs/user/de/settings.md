@@ -88,7 +88,7 @@ Synchronisiert, wenn Obsidian wieder sichtbar wird, zum Beispiel wenn du auf dem
 Synchronisiert einige Sekunden, nachdem du eine synchronisierte Notiz nicht mehr bearbeitest. Auch Anlegen, Umbenennen, Verschieben und Löschen synchronisierter Notizen zählen als Änderung. Obsidian speichert beim Tippen automatisch, eine eigene Speichern-Aktion gibt es nicht.
 
 - Standard: an.
-- Jede dieser Synchronisierungen ist ein voller Lauf über alle Collectives.
+- Ein Fenster nur mit Textänderungen synchronisiert nur die geänderten Seiten. Anlegen, Umbenennen oder Löschen einer Notiz – oder eine Änderung an einer Notiz, die noch keine Seite ist – synchronisiert den ganzen Vault. Siehe [Läufe für wenige Seiten](sync.md#läufe-für-wenige-seiten).
 
 ### Wartezeit nach der letzten Änderung (Sekunden)
 
