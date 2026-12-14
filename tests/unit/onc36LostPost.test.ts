@@ -368,6 +368,42 @@ describe('ONC-36: lost POST response and following sync', () => {
 		expect(vault.listFiles().filter((f) => f.path.includes('Konflikt'))).toHaveLength(1);
 	});
 
+	it('links the page without an upload when the fetch already holds the note text, though the listing says size 0', async () => {
+		const { server, vault, stateFile, deps, lostId } = await afterLostPost();
+		// The listing still reports size 0, so the lost-post rule matches; the GET before the upload finds the note's
+		// text already there (a lost response after the upload). Only the link is missing; nothing is sent.
+		expect(lostPage(server, lostId)['size']).toBe(0);
+		server.davFiles.set(`${HANDBUCH}/Recovered.md`, { content: NOTE_REMOTE, etag: '"etag-equal"' });
+
+		const outcome = await runSync(deps);
+
+		expect(outcome).toMatchObject({ kind: 'done', result: { uploaded: 0, pushed: 0, conflicts: 0 } });
+		expect(readPageId(await vault.read(NOTE_PATH))).toBe(lostId);
+		expect(stripNcMeta(await vault.read(NOTE_PATH))).toBe(NOTE);
+		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)).toEqual({ content: NOTE_REMOTE, etag: '"etag-equal"' });
+		expect(vault.listFiles().filter((f) => f.path.includes('Konflikt'))).toEqual([]);
+		expect(server.pageCount('Recovered')).toBe(1);
+		expect(storedState(stateFile).pages[String(lostId)]?.status).toBe('synced');
+	});
+
+	it('links the page and keeps a conflicting fetch as a conflict copy, though the listing says size 0', async () => {
+		const { server, vault, stateFile, deps, lostId } = await afterLostPost();
+		// The listing reports size 0, but the GET before the upload finds other content: nothing is overwritten, and
+		// the note keeps its text while the fetched one becomes the conflict copy.
+		expect(lostPage(server, lostId)['size']).toBe(0);
+		server.davFiles.set(`${HANDBUCH}/Recovered.md`, { content: 'Fremder Text\n', etag: '"etag-foreign"' });
+
+		const outcome = await runSync(deps);
+
+		expect(outcome).toMatchObject({ kind: 'done', result: { uploaded: 0, pushed: 0, conflicts: 1 } });
+		expect(readPageId(await vault.read(NOTE_PATH))).toBe(lostId);
+		expect(stripNcMeta(await vault.read(NOTE_PATH))).toBe(NOTE);
+		expect(server.davFiles.get(`${HANDBUCH}/Recovered.md`)).toEqual({ content: 'Fremder Text\n', etag: '"etag-foreign"' });
+		expect(storedState(stateFile).pages[String(lostId)]?.status).toBe('conflict');
+		expect(vault.listFiles().filter((f) => f.path.includes('Konflikt')).map((f) => f.path)).toEqual(['Handbuch/Recovered (Konflikt 2026-10-16 1430).md']);
+		expect(await vault.read('Handbuch/Recovered (Konflikt 2026-10-16 1430).md')).toBe(toRemote('Fremder Text\n'));
+	});
+
 	it('keeps an existing state collision on its current path and does not link a second unknown page', async () => {
 		const { server, vault, stateFile, deps, lostId } = await afterLostPost();
 		// Content on the server keeps the old collision path (the lost-POST rule needs size 0), so the first sync builds
