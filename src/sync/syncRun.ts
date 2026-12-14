@@ -32,6 +32,8 @@ import { planSync } from './planner';
 import type { PlannerBehaviour, PlannerInput, SyncPlan } from './planner';
 import { scanRemote } from './remoteScanner';
 import type { RemoteCollective, RemoteSnapshot } from './remoteScanner';
+import { filterScopedPlan, resolveDirtyPages } from './scopePlan';
+import type { SyncScope } from './scopePlan';
 import { UNCONFIRMED_REMOTE_MTIME, emptyState, isCollision } from './state';
 import type { SyncState } from './state';
 import type { StateStore } from './stateStore';
@@ -40,6 +42,7 @@ import { emptyResult } from './types';
 import type { Decision, Proposal, Skip, SyncResult, SyncRunOutcome } from './types';
 
 export type { SyncRunOutcome } from './types';
+export type { SyncScope } from './scopePlan';
 
 export interface SyncRunDeps {
 	settings: {
@@ -62,8 +65,13 @@ export interface SyncRunDeps {
 	stateStore: StateStore;
 	/** Called only when the state has no pages yet and local.nonEmpty; resolves true = merge, false = cancel. */
 	confirmInitialSync: () => Promise<boolean>;
-	/** pathKeys of the files changed since the last run; called once per pass, after the scans (DirtyQueue.drain()). */
-	dirty: () => ReadonlySet<string>;
+	/**
+	 * pathKeys of the files changed since the last run; called once per pass, after the scans. Without `keys` all of them are
+	 * taken (DirtyQueue.drain()); with `keys` only those keys are taken and the rest stays for a later run (DirtyQueue.take()).
+	 */
+	dirty: (keys?: Iterable<string>) => ReadonlySet<string>;
+	/** A run for few pages only (ADR 0038): content operations for its targets, one pass, no questions. Omitted = full vault. */
+	scope?: SyncScope;
 	/**
 	 * Asks the user the planner's questions (architecture §7.4). Resolves with an answer per proposal id; a missing answer counts as
 	 * 'defer' (ask again in the next run).
@@ -121,6 +129,10 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 	const skips: Skip[] = [];
 	const decisions = new Map<string, Decision>();
 	let first = true;
+	/** The scope of this run (ADR 0038); once reset, the rest of the run is a full run. */
+	let scoped = deps.scope;
+	/** Target pages of the scoped run, for the result's page count; null = full run. */
+	let targetCount: number | null = null;
 	const saver = createThrottledPersist((current) => deps.stateStore.save(current), () => (deps.now?.() ?? new Date()).getTime());
 	try {
 		for (let pass = 0; pass < MAX_PASSES; pass++) {
@@ -137,15 +149,39 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 			const links = buildLinkIndex(remote, local, paths, serverUrl, { options: attachmentOptions, state });
 			deps.onLinks?.(links);
 			const remoteMeta = await buildRemoteMeta(remote.collectives, paths, deps.log);
+			let targeted: Set<PageId> | null = null;
+			let dirty: ReadonlySet<string>;
+			if (scoped === undefined) {
+				dirty = deps.dirty();
+			} else {
+				// A change window takes the whole batch, the command only the keys of its pages (ADR 0038).
+				dirty = scoped.queued ? deps.dirty() : deps.dirty(scoped.targets.map((target) => target.key));
+				const pages = new Set<PageId>(scoped.targets.map((target) => target.pageId));
+				if (scoped.queued) {
+					const resolved = resolveDirtyPages(dirty, local, state);
+					if (resolved === null) {
+						// A changed note names no known page: its change may not be dropped, so this run becomes a full run (ADR 0038).
+						scoped = undefined;
+						targeted = null;
+						deps.log.info('Scoped request needs the full vault: a changed note belongs to no known page');
+					} else {
+						for (const pageId of resolved) pages.add(pageId);
+						targeted = pages;
+					}
+				} else {
+					targeted = pages;
+				}
+			}
 			const input: PlannerInput = {
 				state,
 				remote,
 				local,
 				remoteMeta,
 				paths,
-				dirty: deps.dirty(),
-				remoteChanged: await findRemoteChanged(state, remote, local, deps.vault, clients.webdav, deps.log, links),
-				remoteTrash: await findRemoteTrash(state, remote, local, clients.collectives),
+				dirty,
+				// No remote-change comparison and no trash search in a scoped run (ADR 0038); its target pages are content-only.
+				remoteChanged: targeted === null ? await findRemoteChanged(state, remote, local, deps.vault, clients.webdav, deps.log, links) : new Set<PageId>(),
+				remoteTrash: targeted === null ? await findRemoteTrash(state, remote, local, clients.collectives) : new Map<PageId, CollectiveId>(),
 				decisions,
 				behaviour: {
 					remoteDelete: deps.settings.remoteDeleteBehaviour,
@@ -153,13 +189,20 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 					newFolder: deps.settings.newFolderBehaviour,
 				},
 			};
-			const plan = await planWithAnswers(input, decisions, deps);
-			for (const skip of plan.skips) {
+			const plan = targeted === null ? await planWithAnswers(input, decisions, deps) : planSync(input);
+			let executing: SyncPlan = plan;
+			if (targeted !== null) {
+				const scopedPlan = filterScopedPlan(plan, targeted);
+				if (scopedPlan.kind === 'escalate') return { kind: 'escalated', reason: scopedPlan.reason, pageId: scopedPlan.pageId, operation: scopedPlan.operation };
+				executing = scopedPlan.plan;
+				targetCount = targeted.size;
+			}
+			for (const skip of executing.skips) {
 				logSkip(skip, deps.log);
 				if (!skips.some((known) => JSON.stringify(known) === JSON.stringify(skip))) skips.push(skip);
 			}
 
-			const result = await executeSync(plan, {
+			const result = await executeSync(executing, {
 				vault: deps.vault,
 				webdav: clients.webdav,
 				api: clients.collectives,
@@ -181,8 +224,9 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 				occupied: local.occupied,
 			});
 			addResult(total, result);
-			// Another pass finds what depended on this one (a new collective's pages, a folder page's moved note). A failure ends the loop.
-			if (!plan.followUp || result.failed > 0) break;
+			// A scoped run is one pass (ADR 0038). Otherwise another pass finds what depended on this one (a new collective's
+			// pages, a folder page's moved note). A failure ends the loop.
+			if (targeted !== null || !plan.followUp || result.failed > 0) break;
 		}
 	} catch (err) {
 		// Also on an abort: lazy saves still pending must reach the disk. A failing flush must not hide the abort reason.
@@ -190,7 +234,7 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 		throw err;
 	}
 	await saver.flush();
-	return { kind: 'done', result: total, skips, openConflicts: countConflicts(state), pages: Object.keys(state.pages).length };
+	return { kind: 'done', result: total, skips, openConflicts: countConflicts(state), pages: targetCount ?? Object.keys(state.pages).length };
 }
 
 /** Passes of one run: collectives and moved folder pages need a second look at the vault and the server (architecture §7.2). */

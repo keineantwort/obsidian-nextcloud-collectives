@@ -3,6 +3,12 @@
 
 export type AutoTrigger = 'startup' | 'interval' | 'save' | 'foreground';
 
+/** How wide an automatic request is (ADR 0038): 'queued' = only the pages changed in the debounce window, 'full' = the whole vault. */
+export type AutoBreadth = 'full' | 'queued';
+
+/** What a vault event was: text edits stay scoped, create/rename/delete need the full run (ADR 0038). */
+export type ChangeKind = 'modify' | 'structure';
+
 export interface SchedulerConfig {
 	/** Minutes between runs; 0 = no interval. */
 	intervalMinutes: number;
@@ -30,12 +36,13 @@ export class SyncScheduler {
 	private config: SchedulerConfig | null = null;
 	private interval: unknown = null;
 	private debounce: unknown = null;
+	private debounceStructure = false;
 	private startup: unknown = null;
 	private lastRequestAt = Number.NEGATIVE_INFINITY;
 	private started = false;
 
 	constructor(
-		private readonly request: (trigger: AutoTrigger) => void,
+		private readonly request: (trigger: AutoTrigger, breadth: AutoBreadth) => void,
 		private readonly timers: Timers,
 		private readonly now: () => number = () => Date.now(),
 	) {}
@@ -65,12 +72,16 @@ export class SyncScheduler {
 	}
 
 	/** A synced note changed: the run starts after the quiet period; every further change restarts it. */
-	noteChanged(): void {
+	noteChanged(kind: ChangeKind): void {
 		if (!this.started || this.config === null || !this.config.syncOnSave) return;
-		this.clearDebounce();
+		this.clearTimer();
+		// One create/rename/delete in the window is enough: the run covers the full vault (ADR 0038).
+		if (kind === 'structure') this.debounceStructure = true;
 		this.debounce = this.timers.setTimeout(() => {
 			this.debounce = null;
-			this.fire('save');
+			const structure = this.debounceStructure;
+			this.debounceStructure = false;
+			this.fire('save', structure ? 'full' : 'queued');
 		}, this.config.debounceSec * 1000);
 	}
 
@@ -89,9 +100,9 @@ export class SyncScheduler {
 		this.startup = null;
 	}
 
-	private fire(trigger: AutoTrigger): void {
+	private fire(trigger: AutoTrigger, breadth: AutoBreadth = 'full'): void {
 		this.lastRequestAt = this.now();
-		this.request(trigger);
+		this.request(trigger, breadth);
 	}
 
 	private clearInterval(): void {
@@ -99,8 +110,14 @@ export class SyncScheduler {
 		this.interval = null;
 	}
 
-	private clearDebounce(): void {
+	private clearTimer(): void {
 		if (this.debounce !== null) this.timers.clearTimeout(this.debounce);
 		this.debounce = null;
+	}
+
+	/** Drops a pending debounce and its window: used where an open window must not reach the next one. */
+	private clearDebounce(): void {
+		this.clearTimer();
+		this.debounceStructure = false;
 	}
 }

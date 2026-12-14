@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FOREGROUND_MIN_GAP_MS, STARTUP_DELAY_MS, SyncScheduler } from '../../src/sync/scheduler';
-import type { AutoTrigger, SchedulerConfig, Timers } from '../../src/sync/scheduler';
+import type { AutoBreadth, AutoTrigger, SchedulerConfig, Timers } from '../../src/sync/scheduler';
 
 /** Fake clock: timers fire only when the test advances time. */
 function fakeClock() {
@@ -42,9 +42,10 @@ const CONFIG: SchedulerConfig = { intervalMinutes: 5, syncOnStartup: true, syncO
 function setup(config: SchedulerConfig = CONFIG) {
 	const clock = fakeClock();
 	const fired: AutoTrigger[] = [];
-	const scheduler = new SyncScheduler((t) => fired.push(t), clock.timers, clock.now);
+	const breadths: AutoBreadth[] = [];
+	const scheduler = new SyncScheduler((t, breadth) => { fired.push(t); breadths.push(breadth); }, clock.timers, clock.now);
 	scheduler.configure(config);
-	return { clock, fired, scheduler };
+	return { clock, fired, breadths, scheduler };
 }
 
 describe('SyncScheduler: start and interval', () => {
@@ -106,7 +107,7 @@ describe('SyncScheduler: start and interval', () => {
 
 	it('does nothing before start (layout not ready)', () => {
 		const { clock, fired, scheduler } = setup();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		scheduler.noteForeground();
 		clock.advance(60 * 60_000);
 		expect(fired).toEqual([]);
@@ -115,7 +116,7 @@ describe('SyncScheduler: start and interval', () => {
 	it('stops all triggers on stop', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		scheduler.stop();
 		clock.advance(60 * 60_000);
 		expect(fired).toEqual([]);
@@ -126,7 +127,7 @@ describe('SyncScheduler: debounce after changes', () => {
 	it('requests one sync after the quiet period', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		clock.advance(9_999);
 		expect(fired).toEqual([]);
 		clock.advance(1);
@@ -136,9 +137,9 @@ describe('SyncScheduler: debounce after changes', () => {
 	it('restarts the quiet period with every change', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		clock.advance(8_000);
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		clock.advance(8_000);
 		expect(fired).toEqual([]);
 		clock.advance(2_000);
@@ -148,7 +149,7 @@ describe('SyncScheduler: debounce after changes', () => {
 	it('ignores changes with syncOnSave off', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0, syncOnSave: false });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		clock.advance(60_000);
 		expect(fired).toEqual([]);
 	});
@@ -156,7 +157,7 @@ describe('SyncScheduler: debounce after changes', () => {
 	it('drops a pending debounce when syncOnSave is turned off', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		scheduler.configure({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0, syncOnSave: false });
 		clock.advance(60_000);
 		expect(fired).toEqual([]);
@@ -165,9 +166,51 @@ describe('SyncScheduler: debounce after changes', () => {
 	it('uses the configured debounce time', () => {
 		const { clock, fired, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0, debounceSec: 3 });
 		scheduler.start();
-		scheduler.noteChanged();
+		scheduler.noteChanged('modify');
 		clock.advance(3_000);
 		expect(fired).toEqual(['save']);
+	});
+
+	it('scopes the run to the changed pages when the window holds only text edits', () => {
+		const { clock, fired, breadths, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
+		scheduler.start();
+		scheduler.noteChanged('modify');
+		scheduler.noteChanged('modify');
+		clock.advance(10_000);
+		expect(fired).toEqual(['save']);
+		expect(breadths).toEqual(['queued']);
+	});
+
+	it('requests a full run when a create, rename or delete is in the window', () => {
+		const { clock, fired, breadths, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
+		scheduler.start();
+		scheduler.noteChanged('modify');
+		scheduler.noteChanged('structure');
+		scheduler.noteChanged('modify');
+		clock.advance(10_000);
+		expect(fired).toEqual(['save']);
+		expect(breadths).toEqual(['full']);
+	});
+
+	it('scopes the next window again after a structure window has fired', () => {
+		const { clock, fired, breadths, scheduler } = setup({ ...CONFIG, syncOnStartup: false, intervalMinutes: 0 });
+		scheduler.start();
+		scheduler.noteChanged('structure');
+		clock.advance(10_000);
+		scheduler.noteChanged('modify');
+		clock.advance(10_000);
+		expect(fired).toEqual(['save', 'save']);
+		expect(breadths).toEqual(['full', 'queued']);
+	});
+
+	it('requests a full run from the other triggers (startup, interval, foreground)', () => {
+		const { clock, breadths, scheduler } = setup();
+		scheduler.start();
+		clock.advance(STARTUP_DELAY_MS);
+		clock.advance(5 * 60_000);
+		clock.advance(FOREGROUND_MIN_GAP_MS);
+		scheduler.noteForeground();
+		expect(breadths).toEqual(['full', 'full', 'full']);
 	});
 });
 

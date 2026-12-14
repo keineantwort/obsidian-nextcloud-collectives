@@ -227,3 +227,37 @@ describe('suppressingWriter: renames and trash of the plugin', () => {
 		expect(queue.isUserWrite('A/other.md')).toBe(true);
 	});
 });
+
+describe('DirtyQueue: take', () => {
+	it('takes only the given keys and returns those that were in the queue', () => {
+		const { queue } = clockedQueue();
+		queue.noteModified('A/B.md');
+		queue.noteModified('A/C.md');
+
+		expect(queue.take(['a/b.md'])).toEqual(new Set(['a/b.md']));
+		expect(queue.drain()).toEqual(new Set(['a/c.md']));
+	});
+
+	it('leaves keys that are not asked for for a later run', () => {
+		const { queue } = clockedQueue();
+		queue.noteModified('A/B.md');
+		queue.take(['x.md']);
+
+		expect(queue.drain()).toEqual(new Set(['a/b.md']));
+	});
+
+	it('returns only the keys that were actually dirty', () => {
+		const { queue } = clockedQueue();
+		queue.noteModified('A/B.md');
+
+		expect(queue.take(['a/b.md', 'x.md'])).toEqual(new Set(['a/b.md']));
+	});
+
+	it('counts a key that differs only in spelling as the same entry', () => {
+		const { queue } = clockedQueue();
+		queue.noteModified('A/B.md');
+
+		expect(queue.take(['a/b.md'])).toEqual(new Set(['a/b.md']));
+		expect(queue.drain()).toEqual(new Set());
+	});
+});

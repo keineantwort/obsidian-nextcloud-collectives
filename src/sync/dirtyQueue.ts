@@ -64,6 +64,16 @@ export class DirtyQueue {
 		return drained;
 	}
 
+	/** Removes only the given pathKeys and returns those that were in the queue; the rest stays for a later run. */
+	take(keys: Iterable<string>): Set<string> {
+		const taken = new Set<string>();
+		for (const key of keys) {
+			const known = pathKey(key);
+			if (this.dirty.delete(known)) taken.add(known);
+		}
+		return taken;
+	}
+
 	private isSuppressed(key: string): boolean {
 		const writtenAt = this.suppressed.get(key);
 		return writtenAt !== undefined && this.now() <= writtenAt + this.ttlMs;
