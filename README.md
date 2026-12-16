@@ -23,6 +23,7 @@ Install it from Obsidian's community plugins (see [Installation](#installation))
 - Links between pages: Obsidian wikilinks in the vault, Collectives links on the server. Links to a heading jump to the heading in both apps.
 - Attachments (images and other embedded files) in both directions, with a size limit.
 - Conflict copies instead of overwrites: if the other side changes again, the existing copy is updated instead of one more copy per sync, and a dialog to decide which version to keep.
+- A new page whose server answer was lost does not turn into a duplicate: the next sync links your note to the empty page and uploads its text.
 - Automatic sync: on startup, at an interval, after you stop editing, and when you return to the app on your phone.
 - Sign-in with the browser (Nextcloud Login Flow) or with an app password. Your main password is never needed.
 - User interface in English and German.

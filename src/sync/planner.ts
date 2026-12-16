@@ -1,14 +1,16 @@
 // Sync planner (architecture §6, §7). Pure: no Obsidian, no network. Decides which operations the executor runs.
 import type { CollectiveId, PageInfo } from '../api/types';
 import type { NcMeta } from '../mapping/frontmatter';
-import { canonicalPath, pathKey } from '../mapping/paths';
+import { canonicalPath, pathKey, sanitizeName } from '../mapping/paths';
 import { locatePage } from './locate';
+import type { LocalFile } from './localScanner';
 import { Placer } from './placement';
 import { planCollectives } from './planFolders';
 import { movedLocally, planFolderNoteTidy, planLocalDeletions, planLocalFiles, planLocalMove, planRemoteDeletions } from './planLocal';
-import { comparePaths, createContext, depth, inBlockedDir, withoutEntries } from './plannerContext';
+import { comparePaths, createContext, depth, inBlockedDir, stemOf, withoutEntries } from './plannerContext';
 import type { Context } from './plannerContext';
 import type { PageOp, PlannerInput, SyncOp, SyncPlan } from './plannerTypes';
+import { isCollision } from './state';
 import type { PageState } from './state';
 import { depthOf } from './treeIndex';
 import type { Skip, SkipReason } from './types';
@@ -35,6 +37,7 @@ const RANK: Record<SyncOp['kind'], number> = {
 	create: 5,
 	createConflict: 5,
 	adopt: 5,
+	recover: 5,
 	update: 5,
 	push: 5,
 	updateMeta: 5,
@@ -160,7 +163,7 @@ function planRemotePage(page: PageInfo, collectiveId: CollectiveId, ctx: Context
 	if (remoteMeta === undefined) throw new Error(`planSync: no metadata planned for page ${page.id}`);
 	const known = ctx.state.pages[String(page.id)];
 	if (known === undefined) {
-		planNewPage(page, remoteMeta, ctx);
+		planNewPage(page, collectiveId, remoteMeta, ctx, placer);
 	} else {
 		planKnownPage(page, collectiveId, known, remoteMeta, ctx, placer);
 	}
@@ -168,10 +171,11 @@ function planRemotePage(page: PageInfo, collectiveId: CollectiveId, ctx: Context
 
 /**
  * Page unknown to the state: adopt a local file with its nc_page_id, else create at the target path. A user file without
- * nc_page_id on the target gets a conflict copy next to it. Any other occupied target (a file of another page, a folder,
+ * nc_page_id on the target gets a conflict copy next to it, unless it is the note an empty page with a lost create response
+ * left behind (ONC-36): that page is linked to the note instead. Any other occupied target (a file of another page, a folder,
  * a file claimed earlier in this plan) gets the next free suffixed name in the same folder.
  */
-function planNewPage(page: PageInfo, remoteMeta: { meta: NcMeta; hash: string }, ctx: Context): void {
+function planNewPage(page: PageInfo, collectiveId: CollectiveId, remoteMeta: { meta: NcMeta; hash: string }, ctx: Context, placer: Placer): void {
 	const base = { page, meta: remoteMeta.meta, metaHash: remoteMeta.hash };
 	const adoptable = ctx.files.byId.get(page.id);
 	if (adoptable !== undefined) {
@@ -187,12 +191,44 @@ function planNewPage(page: PageInfo, remoteMeta: { meta: NcMeta; hash: string },
 	const userFile = local.files.find((file) => file.pageId === null && pathKey(file.path) === key);
 	if (userFile !== undefined) {
 		ctx.claimedUserFiles.add(key);
-		ctx.pageOps.push({ kind: 'createConflict', ...base, path: userFile.path });
+		if (isLostPostMatch(page, collectiveId, userFile, ctx, placer)) {
+			ctx.pageOps.push({ kind: 'recover', ...base, path: userFile.path });
+		} else {
+			ctx.pageOps.push({ kind: 'createConflict', ...base, path: userFile.path });
+		}
 		return;
 	}
 	const free = freePath(path, (candidate) => isTaken(candidate, ctx));
 	ctx.claimed.add(pathKey(free));
 	ctx.pageOps.push({ kind: 'create', ...base, path: free });
+}
+
+/**
+ * ONC-36, ADR 0038: exactly one unknown page of the same collective, parent and sanitized title, empty and not the landing
+ * page, whose create response was lost and whose note lies unlinked at its target. The uniqueness counts all unknown pages
+ * of the collective (not only those aiming at one path), so same-title siblings never match. The file of an existing state
+ * collision keeps its path and is never claimed (architecture §7.4).
+ */
+function isLostPostMatch(page: PageInfo, collectiveId: CollectiveId, file: LocalFile, ctx: Context, placer: Placer): boolean {
+	if (page.size !== 0 || page.parentId === 0) return false;
+	if (placer.collectiveOf(file.path) !== collectiveId) return false;
+	// Only a note that sits where its parent's own folder puts it can be the note of this page; a missing parent page is
+	// never assumed (virtual: false), and the landing page has no parent to match.
+	const parent = placer.parentFor(file.path, { self: null, folderPage: false, virtual: false });
+	if (parent === null || parent.kind !== 'page' || parent.pageId !== page.parentId) return false;
+	const titleKey = pathKey(sanitizeName(page.title));
+	if (pathKey(stemOf(file.path)) !== titleKey) return false;
+	const key = pathKey(file.path);
+	for (const known of Object.values(ctx.state.pages)) {
+		if (isCollision(known) && pathKey(known.localPath) === key) return false;
+	}
+	const candidates = (ctx.remoteCollectives.get(collectiveId)?.pages ?? []).filter(
+		(candidate) =>
+			ctx.state.pages[String(candidate.id)] === undefined &&
+			candidate.parentId === page.parentId &&
+			pathKey(sanitizeName(candidate.title)) === titleKey,
+	);
+	return candidates.length === 1 && candidates[0]?.id === page.id;
 }
 
 /** A path another file holds in the vault (and keeps in this plan) or that an operation of this plan writes to. */

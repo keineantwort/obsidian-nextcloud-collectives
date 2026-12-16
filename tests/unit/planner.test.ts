@@ -18,8 +18,9 @@ describe('planSync: new and known pages', () => {
 	});
 
 	it('writes a new remote page as a conflict copy when the target path is occupied by another file', () => {
+		// size 42: the lost-POST rule (ONC-36) links an empty page to the file instead; the conflict copy stays for pages with content.
 		const plan = planFor({
-			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(11, { title: 'Neu', parentId: asPageId(1) })])]),
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(11, { title: 'Neu', parentId: asPageId(1), size: 42 })])]),
 			files: [...baseFiles(), localFile('Coll/Neu.md', null)],
 		});
 		expect(opsOf(plan, 'createConflict')).toEqual([expect.objectContaining({ path: 'Coll/Neu.md' })]);
@@ -290,8 +291,9 @@ describe('planSync: collisions, case and foreign files', () => {
 	});
 
 	it('writes a new page as conflict copy at the path of a user file that differs from the target only in case', () => {
+		// size 42 keeps the lost-POST rule (ONC-36) out of this case: it checks that case alone occupies the target.
 		const plan = planFor({
-			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(11, { title: 'Neu', parentId: asPageId(1) })])]),
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage(), page(11, { title: 'Neu', parentId: asPageId(1), size: 42 })])]),
 			files: [...baseFiles(), localFile('coll/neu.md', null)],
 		});
 		expect(opsOf(plan, 'createConflict')).toEqual([expect.objectContaining({ path: 'coll/neu.md' })]);

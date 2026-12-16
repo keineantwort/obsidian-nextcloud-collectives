@@ -23,6 +23,8 @@ Für Emoji und Tags gilt dieselbe Regel. Wurden sie auf beiden Seiten geändert,
 
 Eine Kollision ist ein Sonderfall beim ersten Abgleich: Am Zielpfad einer Server-Seite lag schon eine Datei aus deinem Vault, und diese Datei hat keine `nc_page_id`. Auch hier bleibt deine Datei erhalten, und die Server-Seite landet als Konfliktkopie daneben. Der Konflikt-Dialog kennzeichnet sie mit „In deinem Vault gab es schon eine Datei mit diesem Namen.“
 
+Ein Fall wird von selbst richtiggestellt: Ist die Server-Seite noch leer und die einzige mit diesem Namen unter derselben Elternseite – typisch, wenn das Plugin die Seite für eine neue Notiz angelegt hat, die Verbindung abbrach und die Antwort nie kam. Die nächste Synchronisierung verknüpft dann deine Datei mit dieser Seite und lädt ihren Text hoch: keine zweite Seite und keine Konfliktkopie. Deine Datei muss dafür noch an dem Ort liegen, wo die Seite hingehört. Eine Seite, die schon Text hat, zwei leere Seiten mit demselben Namen oder eine Datei, die eine offene Kollision belegt, werden nicht übernommen; sie bleiben bei der Konfliktkopie von oben.
+
 Auch Anhänge können kollidieren. Haben ein Bild im Vault und eins auf dem Server denselben Namen, aber verschiedenen Inhalt, wird die Datei des Servers als `name (Konflikt …).png` neben deine gelegt. Ändert sich die Server-Datei erneut, wird diese Kopie an ihrem Platz aktualisiert (siehe oben).
 
 ## Der Konflikt-Dialog

@@ -41,3 +41,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0035](0035-pr-preview-with-manual-acceptance.md) | PR preview with manual acceptance: Obsidian in the browser, test Nextcloud and test case per pull request | accepted |
 | [0036](0036-heading-anchor-mapping.md) | Links: heading anchors mapped over the target's headings | accepted |
 | [0037](0037-release-on-every-push-to-main.md) | The release workflow runs on every push to `main`; published versions skip on a push, partial ones fail | accepted |
+| [0038](0038-recover-lost-post-response-by-title-parent-and-empty-remote.md) | A lost `POST /pages` response is recognised by title, parent and empty remote and linked to the note | accepted |
