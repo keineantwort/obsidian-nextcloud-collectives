@@ -127,30 +127,56 @@ vollständige Synchronisierung. Der ganze Tresor wird jetzt synchronisiert.“).
     - **Erfolg:** Die vollen Läufe verhalten sich wie immer: Die Zusammenfassung zählt zusammen, was passiert ist,
       und danach stimmen Vault und Server überein (inklusive `A`, `B`, `C` und `Other`) ohne Fehler.
     - **Fehler:** Ein Fehler erscheint, Seiten gehen verloren, oder der volle Lauf trägt die Änderung nicht über.
+13. Kontextmenüs, die angeklickte Notiz: Der Eintrag **Aktuelle Seite synchronisieren** synchronisiert die Notiz,
+    die du anklickst, auch wenn eine andere Notiz geöffnet ist.
+    1. Menü der Dateiliste bei geöffneter anderer Notiz: Hänge die Zeile `Menu: onc34-menu1.` am Ende von `A` an,
+       öffne dann `B` und lasse es geöffnet (ändere `B` nicht). Rechtsklicke in der Dateiliste auf `A` und wähle
+       **Aktuelle Seite synchronisieren**.
+       - **Erfolg:** `A.md` auf dem Server enthält `Menu: onc34-menu1.`; `B` ist im Vault und auf dem Server
+         unverändert, und die Zusammenfassung nennt nur die eine Seite (zum Beispiel „Synchronisierung
+         abgeschlossen. Hochgeladen: 1“). `B` war die geöffnete Notiz, synchronisiert wurde die angeklickte Notiz
+         `A`.
+       - **Fehler:** `A` kommt nicht an, `B` wird geschrieben, oder die Zusammenfassung meldet mehr.
+    2. Editor-Menü: Öffne `A`, hänge die Zeile `Menu: onc34-menu2.` an, rechtsklicke in den Text und wähle
+       **Aktuelle Seite synchronisieren**.
+       - **Erfolg:** `A.md` auf dem Server enthält `Menu: onc34-menu2.`; die anderen Seiten sind unverändert.
+       - **Fehler:** Der Eintrag fehlt im Editor-Menü, oder `A` kommt nicht an.
+    3. Ordner-Menü: Öffne die Startseite (die Notiz `ONC Preview` im Ordner `ONC Preview`), hänge die Zeile
+       `Menu: onc34-menu3.` an und schließe sie dann. Rechtsklicke in der Dateiliste auf den Ordner `ONC Preview`
+       und wähle **Aktuelle Seite synchronisieren**.
+       - **Erfolg:** Die Startseite auf dem Server (`Readme.md` unter `.Collectives` › `ONC Preview`) enthält
+         `Menu: onc34-menu3.`; `A` und `B` sind unverändert.
+       - **Fehler:** Der Ordner synchronisiert seine Notiz nicht, oder eine andere Notiz wird synchronisiert.
 
 ## Mobile (Telefon im LAN oder per VPN)
 
 Die mobile Sequenz steht für sich: Ein frischer Vault auf dem Telefon zeigt nur, was auf dem Server liegt. Die
 Plugin-Dateien kommen aus den Links des Kommentars (`main.js`, `manifest.json`, `styles.css`).
 
-13. Lege in Obsidian auf dem Telefon einen neuen, leeren Vault an, kopiere die Plugin-Dateien nach
+14. Lege in Obsidian auf dem Telefon einen neuen, leeren Vault an, kopiere die Plugin-Dateien nach
     `<vault>/.obsidian/plugins/nextcloud-collectives/`, aktiviere das Plugin, melde dich als `alice` an (Login Flow)
     und führe **Jetzt synchronisieren** aus.
     - **Erfolg:** `ONC Preview` erscheint mit `A`, `B` und – aus den Desktop-Schritten – `C` und `Other`; die Texte
       stimmen exakt mit dem Server überein.
     - **Fehler:** Ein Sync-Fehler, oder Notizen fehlen.
-14. Befehl auf dem Telefon: Bearbeite `A` – ersetze den Text seiner Zeile mit dem Erkennungswert (die Zeile mit
+15. Befehl auf dem Telefon: Bearbeite `A` – ersetze den Text seiner Zeile mit dem Erkennungswert (die Zeile mit
     `onc34-a-remote` bzw. `onc34-a-local`, die du in Schritt 12 behalten hast) durch `onc34-mobile1` – und rufe
     **Aktuelle Seite synchronisieren** aus der Befehlspalette auf (Tippen genügt, kein Zeiger nötig).
     - **Erfolg:** `A.md` auf dem Server enthält `onc34-mobile1`; `B`, `C` und `Other` bleiben unberührt, und die
       Zusammenfassung ist dieselbe wie auf dem Desktop.
     - **Fehler:** Es kommt nichts an, oder andere Seiten werden geschrieben.
-15. Automatische Änderung auf dem Telefon: Aktiviere **Nach Änderungen synchronisieren** (5 s) und bearbeite `B`
+16. Kontextmenü auf dem Telefon: Öffne `A`, hänge die Zeile `Menu: onc34-menu4.` an, öffne dann `B` und lasse es
+    geöffnet. Tippe lange auf `A` in der Dateiliste und wähle **Aktuelle Seite synchronisieren** (derselbe Eintrag
+    wie auf dem Desktop).
+    - **Erfolg:** `A.md` auf dem Server enthält `Menu: onc34-menu4.`; `B` bleibt unberührt, und die Zusammenfassung
+      ist dieselbe wie auf dem Desktop.
+    - **Fehler:** Der Eintrag fehlt im Lang-Tipp-Menü, es kommt nichts an, oder andere Seiten werden geschrieben.
+17. Automatische Änderung auf dem Telefon: Aktiviere **Nach Änderungen synchronisieren** (5 s) und bearbeite `B`
     (hänge `B: onc34-mobile2` an). Verlasse die App und komme zurück, falls die Wartezeit im Vordergrund nicht
     auslöst.
     - **Erfolg:** `B.md` auf dem Server enthält `onc34-mobile2`; das Plugin steht nicht im Weg.
     - **Fehler:** Die Änderung kommt nicht an, oder die App stürzt ab/hängt.
-16. Keine geeignete Notiz: Lege eine Notiz `Roh` im Wurzelordner des Vaults an (nicht in einem Collective-Ordner) und
+18. Keine geeignete Notiz: Lege eine Notiz `Roh` im Wurzelordner des Vaults an (nicht in einem Collective-Ordner) und
     rufe dort **Aktuelle Seite synchronisieren** auf.
     - **Erfolg:** „Diese Notiz ist noch nicht mit einer synchronisierten Seite verknüpft. Starte „Jetzt
       synchronisieren“, um sie zu synchronisieren.“ und auf dem Server wird nichts geschrieben.

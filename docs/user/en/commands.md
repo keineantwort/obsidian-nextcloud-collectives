@@ -33,6 +33,7 @@ The icon **Sync with Nextcloud Collectives** (two circular arrows) in the ribbon
 
 Right-click (or long-press on a phone) a synced note or the folder of a page in the file list:
 
+- **Sync current page**: the same as the command **Sync current page**, for the page of the clicked note — also when another note is open. On the folder of a page it syncs the note inside.
 - **Set page emoji…**: the same as the command **Set page emoji**, for this page.
 - **Rename page…**: the same as the command **Rename page**, for this page. Not shown for the start page of a collective.
 

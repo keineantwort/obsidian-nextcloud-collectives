@@ -14,7 +14,7 @@ Every sync compares the collectives on the server with the vault, in both direct
 | Interval | Every few minutes while Obsidian is open. | [Sync interval (minutes)](settings.md#sync-interval-minutes) (default: 5, 0 = off) |
 | After changes | A few seconds after you last changed, created, renamed or deleted a synced note. Every further change restarts the wait. Only a window of text edits syncs just the changed pages; creating, renaming or deleting syncs the whole vault. | [Sync after changes](settings.md#sync-after-changes) (default: on) and [Wait after the last change (seconds)](settings.md#wait-after-the-last-change-seconds) (default: 10) |
 | Back in the foreground | When Obsidian becomes visible again, for example when you switch back to the app on your phone. At most once within 30 seconds of the last automatic sync request. | [Sync when returning to Obsidian](settings.md#sync-when-returning-to-obsidian) (default: on) |
-| Manual | Command **Sync now**, the ribbon icon **Sync with Nextcloud Collectives**, or a click on the status bar — always the whole vault. Command **Sync current page** — only the page of the open note. | – |
+| Manual | Command **Sync now**, the ribbon icon **Sync with Nextcloud Collectives**, or a click on the status bar — always the whole vault. Command **Sync current page** or the context-menu entry of the same name — only that page: the open note, or the clicked note. | – |
 
 Obsidian saves while you type, so there is no separate save action. "After changes" therefore waits until you have stopped typing for the set number of seconds.
 
@@ -55,7 +55,7 @@ The command **Sync current page** and the sync after pure text edits sync only t
 
 - **Only the changed pages** are written. A page that you changed locally is uploaded, a page that changed on the server is updated here. Everything else — other notes, other collectives — stays untouched until the next full sync (**Sync now**, startup, interval, returning to the app).
 - **The whole vault when it cannot stay narrow:** if the same change window also created, renamed or deleted a note, or a changed note is not linked to a page yet, the run covers the whole vault. The same happens when a changed page would need more than a content update (a rename, a move, a deletion question): you see "This page needs a full sync. Syncing the whole vault now." and a normal full sync follows.
-- **The command with the open note:** it syncs the page of the note you are editing. A note that is not linked to a page yet gets "This note is not linked to a synced page yet. Run “Sync now” to sync it." and a page with an open conflict points you to the command **Show conflicts**. Neither case changes anything.
+- **Command and context menu:** the command syncs the page of the note you are editing, and the entry **Sync current page** in the context menu syncs the page of the clicked note or folder — also when another note is open. A note that is not linked to a page yet gets "This note is not linked to a synced page yet. Run “Sync now” to sync it." and a page with an open conflict points you to the command **Show conflicts**. Neither case changes anything.
 
 Such runs still read the page lists of all collectives (the plugin needs them for links between pages). What they skip is the work per untouched page: content transfers, attachment checks, deletion checks. So they are noticeably faster mainly with large pages, many attachments or slow connections; with a handful of small pages you may not see a difference.
 
