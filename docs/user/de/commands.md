@@ -33,6 +33,7 @@ Das Symbol **Mit Nextcloud Collectives synchronisieren** (zwei kreisförmige Pfe
 
 Rechtsklick (auf dem Handy langes Tippen) auf eine synchronisierte Notiz oder den Ordner einer Seite in der Dateiliste:
 
+- **Aktuelle Seite synchronisieren**: wie der Befehl **Aktuelle Seite synchronisieren**, für die Seite der angeklickten Notiz – auch wenn eine andere Notiz geöffnet ist. Beim Ordner einer Seite wird seine Notiz synchronisiert.
 - **Seiten-Emoji setzen …**: wie der Befehl **Seiten-Emoji setzen**, für diese Seite.
 - **Seite umbenennen …**: wie der Befehl **Seite umbenennen**, für diese Seite. Fehlt bei der Startseite eines Collectives.
 

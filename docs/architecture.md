@@ -498,7 +498,7 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Ribbon icon | "Sync with Nextcloud Collectives" (all platforms) |
 | Notices | a manual run always shows a result notice; automatic runs only for warnings and errors (`src/ui/syncNotices.ts`); the same automatic notice is not repeated |
 | Commands | Sync now · Sync current page · Show conflicts · Show log · Set page emoji · Rename page |
-| File and editor menu | "Set page emoji…", "Rename page…" for synced notes |
+| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Set page emoji…", "Rename page…" for synced notes |
 | Settings tab | `getSettingDefinitions()` (rows with `render`, searchable in Obsidian ≥ 1.13) and `display()` for older versions, both from the same definitions: Connection (server URL, username, app password, sign in with the browser, test connection), Automatic sync, Behaviour (conflicts, deletions, new folders, attachments, display options), Diagnostics (log, detailed log) |
 
 ### Initial sync
