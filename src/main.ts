@@ -252,10 +252,11 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		return note !== null && isSyncedPath(note.path, vault.configDir) ? note : null;
 	}
 
-	/** Context menu entries for pages: set the emoji, rename (note and folder of a page with sub-pages together). */
+	/** Context menu entries for pages: sync this page, set the emoji, rename (note and folder of a page with sub-pages together). */
 	private addPageMenu(menu: Menu, target: TAbstractFile): void {
 		const note = this.pageNote(target);
 		if (note === null) return;
+		menu.addItem((item) => item.setTitle(this.t('command.syncCurrentPage')).setIcon('refresh-cw').onClick(() => { void this.sync?.runPageFromUi(note.path); }));
 		menu.addItem((item) => item.setTitle(this.t('menu.setEmoji')).setIcon('smile-plus').onClick(() => { void this.setPageEmoji(note); }));
 		if (!isLandingNote(note.path)) {
 			menu.addItem((item) => item.setTitle(this.t('menu.renamePage')).setIcon('pencil').onClick(() => { void this.renamePage(note); }));
