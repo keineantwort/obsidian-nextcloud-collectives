@@ -113,29 +113,52 @@ vault now."). The links are in the "PR preview: ready" comment of the pull reque
     - **Success:** the full runs behave as always: the summary lists what happened, and afterwards vault and server
       agree (including `A`, `B`, `C` and `Other`) with no errors.
     - **Failure:** an error appears, pages are lost, or the full run does not propagate the change.
+13. Context menus, the clicked note: the entry **Sync current page** syncs the note you click, even when another
+    note is open.
+    1. File list menu with another open note: append the line `Menu: onc34-menu1.` at the end of `A`, then open `B`
+       and leave it active (do not change `B`). In the file list, right-click `A` and choose **Sync current page**.
+       - **Success:** `A.md` on the server contains `Menu: onc34-menu1.`; `B` is unchanged in the vault and on the
+         server, and the summary lists only the one page (for example "Sync complete. Uploaded: 1"). `B` was the
+         open note, but the clicked note `A` was synced.
+       - **Failure:** `A` does not arrive, `B` is written, or the summary reports more.
+    2. Editor menu: open `A`, append the line `Menu: onc34-menu2.`, right-click in the text and choose
+       **Sync current page**.
+       - **Success:** `A.md` on the server contains `Menu: onc34-menu2.`; the other pages are unchanged.
+       - **Failure:** the entry is missing in the editor menu, or `A` does not arrive.
+    3. Folder menu: open the landing page (the note `ONC Preview` inside the folder `ONC Preview`), append the line
+       `Menu: onc34-menu3.`, then close it. Right-click the folder `ONC Preview` in the file list and choose
+       **Sync current page**.
+       - **Success:** the landing page on the server (`Readme.md` in `.Collectives` › `ONC Preview`) contains
+         `Menu: onc34-menu3.`; `A` and `B` are unchanged.
+       - **Failure:** the folder does not sync its note, or another note is synced.
 
 ## Mobile (phone on the LAN or VPN)
 
 The mobile sequence stands on its own: a fresh vault on the phone only shows what the server holds. The plugin files
 come from the links of the comment (`main.js`, `manifest.json`, `styles.css`).
 
-13. Create a new empty vault in Obsidian on the phone, copy the plugin files into
+14. Create a new empty vault in Obsidian on the phone, copy the plugin files into
     `<vault>/.obsidian/plugins/nextcloud-collectives/`, enable the plugin, sign in as `alice` (Login Flow) and run
     **Sync now**.
     - **Success:** `ONC Preview` appears with `A`, `B`, and — from the desktop steps — `C` and `Other`; the texts match
       the server exactly.
     - **Failure:** a sync error, or notes are missing.
-14. Command on the phone: edit `A` — replace the text of its unique line (the one still holding `onc34-a-remote` or
+15. Command on the phone: edit `A` — replace the text of its unique line (the one still holding `onc34-a-remote` or
     `onc34-a-local`, whichever you kept in step 12) with `onc34-mobile1` — and invoke **Sync current page** from the
     command palette (tap, no hover needed).
     - **Success:** `A.md` on the server contains `onc34-mobile1`, `B`, `C` and `Other` are untouched, and the summary
       is the same as on the desktop.
     - **Failure:** nothing arrives, or other pages are written.
-15. Automatic edit on the phone: enable **Sync after changes** (5 s) and edit `B` (append `B: onc34-mobile2`). Leave
+16. Context menu on the phone: open `A`, append the line `Menu: onc34-menu4.`, then open `B` and leave it active.
+    Long-press `A` in the file list and choose **Sync current page** (the same entry as on the desktop).
+    - **Success:** `A.md` on the server contains `Menu: onc34-menu4.`; `B` is untouched, and the summary is the same
+      as on the desktop.
+    - **Failure:** the entry is missing in the long-press menu, nothing arrives, or other pages are written.
+17. Automatic edit on the phone: enable **Sync after changes** (5 s) and edit `B` (append `B: onc34-mobile2`). Leave
     the app and come back only if the wait does not fire in the foreground.
     - **Success:** `B.md` on the server contains `onc34-mobile2`; the plugin does not get in the way.
     - **Failure:** the change does not arrive, or the app crashes/hangs.
-16. No eligible note: create a note `Roh` in the vault root (not inside a collective folder) and invoke
+18. No eligible note: create a note `Roh` in the vault root (not inside a collective folder) and invoke
     **Sync current page** there.
     - **Success:** "This note is not linked to a synced page yet. Run “Sync now” to sync it." and nothing is written to
       the server.
