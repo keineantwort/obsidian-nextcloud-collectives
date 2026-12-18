@@ -1,0 +1,33 @@
+name: PR release label
+
+# The mandatory release-label check on every pull request against main (ADR 0039, docs/release.md): the pull request
+# carries exactly one of the labels release:major, release:minor, release:fix or release:none, and for the first three
+# a new list entry under "## Unreleased" in CHANGELOG.md (scripts/check-pr-release.mjs). The run happens on every pull
+# request event including labeled and unlabeled, without a paths filter, so a label change while the pull request is
+# open is re-evaluated before the merge. The workflow name plus the job id form the required check
+# "PR release label / check (pull_request)" in the branch protection of main.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # Node comes with the image, so no download per run (as in ci.yml).
+    container: node:24-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The changelog of the base branch is read from the base sha; the full history also covers pull requests
+          # whose own branch is behind or ahead of main.
+          fetch-depth: 0
+
+      - name: Check the release label and the changelog entry
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Labels from the event file as one quoted Node argument; label names never become shell text.
+          LABELS=$(node -p 'require(process.env.GITHUB_EVENT_PATH).pull_request.labels.map((label) => label.name).join(",")')
+          git show "${BASE_SHA}:CHANGELOG.md" > base-CHANGELOG.md
+          node scripts/check-pr-release.mjs "${LABELS}" base-CHANGELOG.md CHANGELOG.md
