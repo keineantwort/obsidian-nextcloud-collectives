@@ -159,3 +159,33 @@ describe('release.yml step order for a skipped version', () => {
 		}
 	});
 });
+
+describe('release.yml: the version bump flow (ONC-83)', () => {
+	it('bumps the version only after the checks of the merge commit are green', () => {
+		const wait = workflow.indexOf('      - name: Wait for the checks of this commit');
+		const bump = workflow.search(/ {6}- name:[^\n]*[Bb]ump/);
+		expect(bump, 'release.yml has no step that bumps the version').toBeGreaterThanOrEqual(0);
+		expect(bump).toBeGreaterThan(wait);
+	});
+
+	it('creates tag and release only after the version commit is pushed', () => {
+		const bump = workflow.search(/ {6}- name:[^\n]*[Bb]ump/);
+		const tag = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		expect(bump, 'release.yml has no step that bumps the version').toBeGreaterThanOrEqual(0);
+		expect(bump).toBeLessThan(tag);
+	});
+
+	it('waits also for the checks of the version commit before it publishes', () => {
+		const waits = [...workflow.matchAll(/ {6}- name: Wait for the checks/g)].map((m) => m.index ?? -1);
+		const tag = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		expect(waits.length, 'the checks of the version commit are never waited for').toBeGreaterThanOrEqual(2);
+		expect(waits[waits.length - 1]).toBeLessThan(tag);
+	});
+
+	it('describes and tags the version commit, not the commit that triggered the run', () => {
+		const at = workflow.indexOf('      - name: Prepare the release description');
+		const step = workflow.slice(at, workflow.indexOf('\n      - ', at));
+		expect(step).not.toContain('GITHUB_SHA');
+		expect(step).toMatch(/rev-parse HEAD|version_commit/);
+	});
+});
