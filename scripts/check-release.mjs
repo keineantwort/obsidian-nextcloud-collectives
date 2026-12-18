@@ -19,12 +19,20 @@ export function releaseNotes(changelog, version) {
 	return notes === '' ? null : notes;
 }
 
-/** Returns a list of problems; empty = consistent. `files` = parsed manifest, package and versions objects, CHANGELOG.md text. */
-export function checkRelease({ manifest, pkg, versions, changelog }, tag) {
+/**
+ * Returns a list of problems; empty = consistent. `files` = parsed manifest, package and versions objects, the parsed
+ * package-lock.json (optional) and the CHANGELOG.md text. Both version fields of the lockfile must agree as well.
+ */
+export function checkRelease({ manifest, pkg, versions, changelog, lock }, tag) {
 	const problems = [];
 	const version = manifest.version;
 	if (typeof version !== 'string' || !SEMVER.test(version)) return [`manifest.json: version "${String(version)}" is not x.y.z`];
 	if (pkg.version !== version) problems.push(`package.json version ${pkg.version} differs from manifest.json ${version}`);
+	if (lock !== undefined) {
+		if (lock.version !== version) problems.push(`package-lock.json version ${lock.version} differs from manifest.json ${version}`);
+		const root = lock.packages === undefined ? undefined : lock.packages[''];
+		if (root === undefined || root.version !== version) problems.push(`package-lock.json packages[""].version ${root === undefined ? 'is missing' : root.version} differs from manifest.json ${version}`);
+	}
 	if (versions[version] === undefined) problems.push(`versions.json has no entry for ${version}`);
 	else if (versions[version] !== manifest.minAppVersion) problems.push(`versions.json maps ${version} to ${versions[version]}, manifest.json minAppVersion is ${manifest.minAppVersion}`);
 	if (releaseNotes(changelog, version) === null) problems.push(`CHANGELOG.md has no section "## ${version}" with the changes`);
@@ -35,7 +43,7 @@ export function checkRelease({ manifest, pkg, versions, changelog }, tag) {
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const problems = checkRelease({ manifest: readJson('manifest.json'), pkg: readJson('package.json'), versions: readJson('versions.json'), changelog: readFileSync('CHANGELOG.md', 'utf8') }, process.argv[2]);
+	const problems = checkRelease({ manifest: readJson('manifest.json'), pkg: readJson('package.json'), lock: readJson('package-lock.json'), versions: readJson('versions.json'), changelog: readFileSync('CHANGELOG.md', 'utf8') }, process.argv[2]);
 	if (problems.length > 0) {
 		for (const problem of problems) console.error(problem);
 		process.exit(1);
