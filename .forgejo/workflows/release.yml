@@ -1,13 +1,15 @@
 name: Release
 
 # Runs on every push to main (merges and direct pushes alike) and still by hand ("Run workflow" on main), ADR 0037. The
-# version is read from manifest.json (no "v" prefix; Obsidian and BRAT require this). Before cache, install and build the
-# run decides (scripts/release-decision.mjs): a version published completely ends a push run successfully with an
-# explanation (changes without a new version are not shipped) and fails a run started by hand; a partial publication
-# fails in both cases and names what to delete by hand. Otherwise the run checks the release files, waits for the checks
-# of the commit (CI, integration tests, mirror), builds, lints and tests, then sets the tag on the built commit (by
-# creating the Forgejo release) and attaches main.js, manifest.json and styles.css as single files (docs/release.md). The
-# section of the version in CHANGELOG.md becomes the description of the release.
+# version is read from manifest.json (no "v" prefix; Obsidian and BRAT require this). Before the waits, cache, install
+# and build the run takes its facts and decides (scripts/release-decision.mjs, ADR 0039): decideBump picks the version
+# from the labels of the pull requests merged since the last pure x.y.z tag (bump), an already pushed but unpublished
+# version commit (publish) or nothing at all (none – the run ends green without a version change, whatever started it);
+# decideRelease then decides what a start with that target version does: release it, end a push run successfully for a
+# completely published version, or fail and name the leftovers of a partial publication to delete by hand
+# (docs/release.md). The decision is pure: everything that changes files, pushes, builds or tags runs only after the
+# green checks of the merge commit (CI, integration tests, mirror) and, for the version commit, after its green checks
+# as well. Tag and releases always point at the version commit, never at the commit that triggered the run.
 on:
   push:
     branches: [main]
@@ -26,8 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # All tags, to check that the version has none yet.
+          # All tags and the full history, to find the last x.y.z tag and the commits since it. No credential stays
+          # in the git configuration: the version commit is pushed with RELEASE_TOKEN, not with the workflow token
+          # (docs/release.md).
           fetch-depth: 0
+          persist-credentials: false
 
       # Releasing a branch would publish a state that is not on main.
       - name: Check that the run is on main
@@ -40,9 +45,11 @@ jobs:
       - name: Read the version from manifest.json
         run: echo "VERSION=$(node -p 'require("./manifest.json").version')" >> "$GITHUB_ENV"
 
-      # Decides before cache and install: release the version, end a run from a push successfully when the version is
-      # published completely (tag and Forgejo release, plus the GitHub release while mirroring is on), or stop with what a
-      # partial publication leaves to delete by hand. The decision itself is scripts/release-decision.mjs (ADR 0037).
+      # Maps the facts to the decisions (ADR 0037, ADR 0039): the last pure x.y.z tag as the anchor, the labels of the
+      # pull requests merged since it (scripts/release-prs.mjs), decideBump for the target version and the action, and
+      # decideRelease on that target version. The reasons go to the log; a failure (no anchor, no "Release <version>"
+      # commit, partial publication) stops the run here, before anything is built or published. This step changes
+      # nothing – the bump, the push and the build follow only after the green checks below.
       - name: Decide whether to release this version
         id: decide
         env:
@@ -51,47 +58,127 @@ jobs:
           MIRROR_REPO: ${{ vars.MIRROR_GITHUB_REPO }}
           MIRROR_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
         run: |
+          # Anchor: the nearest reachable pure x.y.z tag. Without one decideBump fails with an explanation.
+          LAST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
+          if [ -n "$LAST_TAG" ] && ! printf '%s\n' "$LAST_TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "The nearest reachable tag is ${LAST_TAG} instead of a pure x.y.z tag; treating the anchor as missing (docs/release.md)." >&2
+            LAST_TAG=""
+          fi
+          if [ -n "$LAST_TAG" ]; then
+            LABELS_JSON=$(TOKEN="$FORGEJO_TOKEN" node scripts/release-prs.mjs "$LAST_TAG")
+          else
+            LABELS_JSON="[]"
+          fi
+          LABELS=$(node -p 'JSON.parse(process.argv[1]).join(",")' "$LABELS_JSON")
+          BUMP=$(node scripts/release-decision.mjs bump "$VERSION" "$LAST_TAG" "$LABELS")
+          BUMP_ACTION=$(node -p 'JSON.parse(process.argv[1]).action' "$BUMP")
+          HUNG_COMMIT=$(node -p 'const d = JSON.parse(process.argv[1]); d.versionCommit ?? ""' "$BUMP")
+          echo "bump_action=${BUMP_ACTION}" >> "$GITHUB_OUTPUT"
+          echo "version_commit=${HUNG_COMMIT}" >> "$GITHUB_OUTPUT"
+          # The target of this run and when it may be published (ADR 0039): a bump to the decided version, the
+          # already pushed version commit unchanged (publish), or nothing at all (none – release:none, unknown or no
+          # labels, direct push). A none run publishes nothing: only a partial publication must still fail; the start
+          # event does not matter here (docs/release.md), because a completely published version ends green by hand
+          # just as on a push.
+          if [ "$BUMP_ACTION" = "bump" ]; then
+            TARGET=$(node -p 'JSON.parse(process.argv[1]).version' "$BUMP")
+            EVENT="${GITHUB_EVENT_NAME}"
+          elif [ "$BUMP_ACTION" = "publish" ]; then
+            TARGET="$VERSION"
+            EVENT="${GITHUB_EVENT_NAME}"
+            echo "PUBLISH_COMMIT=${HUNG_COMMIT}" >> "$GITHUB_ENV"
+          else
+            TARGET="$VERSION"
+            EVENT="push"
+          fi
+          # Every later step (release files, version commit, tag, releases, rollback) works with the target version.
+          echo "VERSION=${TARGET}" >> "$GITHUB_ENV"
+          echo "This run works towards version ${TARGET} (${BUMP_ACTION})."
+          # The publication decision on the target version: nothing published yet is released after the checks, a
+          # complete publication never happens twice, a partial one fails and names the leftovers to delete by hand.
           TAG=0
           FORGEJO_RELEASE=0
           GITHUB_RELEASE=0
           MIRROR=0
-          if git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
-            echo "Tag ${VERSION} exists already."
+          if git rev-parse -q --verify "refs/tags/${TARGET}" >/dev/null; then
+            echo "Tag ${TARGET} exists already."
             TAG=1
           fi
-          CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/releases/tags/${VERSION}")
+          CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/releases/tags/${TARGET}")
           case "$CODE" in
             404) ;;
-            200) echo "Forgejo release ${VERSION} exists already."; FORGEJO_RELEASE=1 ;;
-            *) echo "Unexpected HTTP ${CODE} when looking for the Forgejo release ${VERSION}." >&2; exit 1 ;;
+            200) echo "Forgejo release ${TARGET} exists already."; FORGEJO_RELEASE=1 ;;
+            *) echo "Unexpected HTTP ${CODE} when looking for the Forgejo release ${TARGET}." >&2; exit 1 ;;
           esac
           if [ -n "$MIRROR_REPO" ]; then
             MIRROR=1
             CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${MIRROR_TOKEN}" \
-              -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${MIRROR_REPO}/releases/tags/${VERSION}")
+              -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${MIRROR_REPO}/releases/tags/${TARGET}")
             case "$CODE" in
               404) ;;
-              200) echo "GitHub release ${VERSION} exists already."; GITHUB_RELEASE=1 ;;
-              *) echo "Unexpected HTTP ${CODE} when looking for the GitHub release ${VERSION}." >&2; exit 1 ;;
+              200) echo "GitHub release ${TARGET} exists already."; GITHUB_RELEASE=1 ;;
+              *) echo "Unexpected HTTP ${CODE} when looking for the GitHub release ${TARGET}." >&2; exit 1 ;;
             esac
           fi
-          ACTION=$(node scripts/release-decision.mjs "${GITHUB_EVENT_NAME}" "${VERSION}" "$TAG" "$FORGEJO_RELEASE" "$GITHUB_RELEASE" "$MIRROR")
+          ACTION=$(node scripts/release-decision.mjs "${EVENT}" "${TARGET}" "$TAG" "$FORGEJO_RELEASE" "$GITHUB_RELEASE" "$MIRROR")
           echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
 
-      # The skip decision above runs before this check: a broken CHANGELOG.md section of a published version must not
-      # make every push on main red.
+      # The decision above runs before this check: a broken CHANGELOG.md section of a published version must not
+      # make every push on main red. In the bump path this checks the state before the raise, the raised files are
+      # checked again in the bump step below.
       - name: Check that manifest.json, package.json and versions.json agree, and CHANGELOG.md describes the version
         if: steps.decide.outputs.action == 'release'
         run: node scripts/check-release.mjs
 
-      # A release is built from main only after the checks of the merge (CI, integration tests, mirror) are through; a red
-      # one stops it. "latest" and the mirror may be red. Gives up after 60 minutes (scripts/ci/wait-for-checks.mjs).
+      # A release is built and shipped from a checked state only: the checks of the merge commit (CI, integration
+      # tests, mirror) must be through first; a red one stops the run before anything is changed. "latest" and the
+      # mirror may be red. Gives up after 60 minutes (scripts/ci/wait-for-checks.mjs).
       - name: Wait for the checks of this commit
         if: steps.decide.outputs.action == 'release'
         env:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           TOKEN: ${{ github.token }}
         run: node scripts/ci/wait-for-checks.mjs "${GITHUB_SHA}"
+
+      # Only after the green checks of the merge commit: raise the four version fields (manifest.json, package.json,
+      # both package-lock.json fields, versions.json), rename "## Unreleased" to "## <version> – <date>" (UTC) and re-
+      # check the consistency (scripts/bump-version.mjs), then commit without [skip ci] with the subject
+      # "Release <version>" and push to main as the RELEASE_TOKEN user (branch protection allow-list, docs/release.md).
+      # A rejected push ends the run here: no tag and no release are created; later runs publish this version commit
+      # unchanged or raise a new version for merges that follow (ADR 0039).
+      - name: Bump the version files and push the version commit
+        id: bump
+        if: steps.decide.outputs.action == 'release' && steps.decide.outputs.bump_action == 'bump'
+        env:
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          API: ${{ github.server_url }}/api/v1
+        run: |
+          node scripts/bump-version.mjs "${VERSION}"
+          npm run release:check
+          # The push authenticates as the RELEASE_TOKEN user: the token is the password of that user's login in a
+          # basic credential, never part of a URL (git would print it on an error).
+          USER_JSON=$(curl -sS --fail-with-body -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/user") || exit 1
+          LOGIN=$(node -p 'JSON.parse(process.argv[1]).login ?? ""' "${USER_JSON}")
+          if [ -z "${LOGIN}" ]; then
+            echo "The RELEASE_TOKEN answered /user without a login; cannot push the version commit." >&2
+            exit 1
+          fi
+          AUTH=$(printf '%s:%s' "${LOGIN}" "${FORGEJO_TOKEN}" | base64 | tr -d '\n')
+          echo "::add-mask::${AUTH}"
+          git -c user.name="Release workflow" -c user.email="release@users.noreply.home.msc.wtf" \
+            commit -m "Release ${VERSION}" -- manifest.json package.json package-lock.json versions.json CHANGELOG.md
+          git -c "http.extraheader=Authorization: Basic ${AUTH}" push origin HEAD:main
+          echo "version_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "PUBLISH_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # The checks of the version commit (CI, integration tests, mirror) must be green too before this state is
+      # shipped; its own release run on that commit belongs to this workflow and is ignored by the script.
+      - name: Wait for the checks of the version commit
+        if: steps.decide.outputs.action == 'release'
+        env:
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          TOKEN: ${{ github.token }}
+        run: node scripts/ci/wait-for-checks.mjs "${PUBLISH_COMMIT}"
 
       # The npm cache needs the cache server of the runner (docs/ci-runner.md); without it the step only warns.
       - uses: actions/cache@v4
@@ -105,11 +192,19 @@ jobs:
         if: steps.decide.outputs.action == 'release'
         run: npm ci --prefer-offline --no-audit --no-fund
 
-      # Tag, name and description (the section of the version in CHANGELOG.md) for both release APIs; the tag is set on
-      # the commit that was checked out and built.
+      # Tag, name and description (the section of the version in CHANGELOG.md) for both release APIs, with the version
+      # commit as the target: PUBLISH_COMMIT is the commit the run just pushed in the bump path (git rev-parse HEAD
+      # after the push), or the "Release <version>" commit the decision found in the publish path (version_commit).
       - name: Prepare the release description
         if: steps.decide.outputs.action == 'release'
-        run: node scripts/release-notes.mjs "${VERSION}" "${GITHUB_SHA}" > release.json
+        run: |
+          # PUBLISH_COMMIT is the version commit to describe and tag: the bump path recorded git rev-parse HEAD
+          # after its push, the publish path the "Release <version>" commit the decision found (version_commit).
+          if [ -z "${PUBLISH_COMMIT}" ]; then
+            echo "No version commit to publish: refusing to create a release without a target commit (ADR 0039)." >&2
+            exit 1
+          fi
+          node scripts/release-notes.mjs "${VERSION}" "${PUBLISH_COMMIT}" > release.json
 
       - name: Build, lint and test
         if: steps.decide.outputs.action == 'release'
@@ -125,7 +220,8 @@ jobs:
             [ -s "$f" ] || { echo "Missing release file: $f" >&2; exit 1; }
           done
 
-      # Creating the release sets the tag on the built commit (target_commitish in release.json).
+      # Creating the release sets the tag on the version commit (target_commitish in release.json), never on the
+      # commit that triggered the run.
       - name: Create Forgejo tag and release and upload the files
         if: steps.decide.outputs.action == 'release'
         env:
@@ -159,8 +255,9 @@ jobs:
           echo "ROLLBACK_GITHUB=1" >> "$GITHUB_ENV"
           AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$AUTH"
-          # The tag was created on the server by the Forgejo release; the runner has it only after a fetch, so set it locally.
-          git tag "${VERSION}" "${GITHUB_SHA}"
+          # The tag was created on the server by the Forgejo release on the version commit; the runner has it only
+          # after a fetch, so set it locally on the same commit and push it to GitHub.
+          git tag "${VERSION}" "${PUBLISH_COMMIT}"
           git -c "http.extraheader=Authorization: Basic ${AUTH}" push "https://github.com/${REPO}.git" "refs/tags/${VERSION}"
           # On an HTTP error, print status and server answer instead of failing silently.
           RESPONSE=$(curl -sS --fail-with-body -X POST \

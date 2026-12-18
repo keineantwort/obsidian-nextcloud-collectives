@@ -7,7 +7,8 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 | Workflow | Trigger | `runs-on` | Needs |
 |---|---|---|---|
 | `ci.yml` | every PR, push to `main` | `ubuntu-latest` | job container `node:24-bookworm`, the runner's cache server (see below); about 1–2 minutes |
-| `release.yml` | every push to `main` and "Run workflow" (sets the tag `x.y.z` for a new version; a published version is skipped on a push, [ADR 0037](adr/0037-release-on-every-push-to-main.md)) | `ubuntu-latest` | job container `node:24-bookworm` (ships `curl` and `git`), cache server; secret `RELEASE_TOKEN` |
+| `pr-release-label.yml` | every pull request against `main` (`opened`, `synchronize`, `reopened`, `labeled`, `unlabeled`) | `ubuntu-latest` | job container `node:24-bookworm`; reads only the checkout and the event file, no secrets |
+| `release.yml` | every push to `main` and "Run workflow" (raises the version from the release labels of the merged pull requests and sets the tag `x.y.z`, [ADR 0039](adr/0039-release-version-from-pr-labels.md); a published version is skipped on a push, [ADR 0037](adr/0037-release-on-every-push-to-main.md)) | `ubuntu-latest` | job container `node:24-bookworm` (ships `curl` and `git`), cache server; secret `RELEASE_TOKEN`, which needs push access to `main` for the version commit |
 | `integration.yml` | every pull request and push to `main` (the test steps only on changes to `src/`, `tests/`, `scripts/dev-nextcloud/`, `scripts/ci/`, `vitest.*.config.ts`, `package*.json` or the test workflows, `scripts/ci/affects-tests.sh`), manual | **`docker-host`** | Docker with Compose, see below |
 | `nightly.yml` | daily 01:00 UTC, but only if `main` changed since the night before in something the tests depend on (as `integration.yml`); the night from Wednesday to Thursday always; manual | `ubuntu-latest` (check) and **`docker-host`** | as `integration.yml` |
 | `preview.yml` | pull request opened, reopened, pushed (deploy) or closed (remove); nightly 02:30 UTC and manual (orphaned previews) | **`dev-docker`** | see [below](#dev-docker-pr-preview-host) |
@@ -15,7 +16,7 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 
 ## `ubuntu-latest` (job container)
 
-- `ci.yml` and `release.yml` run in the image `node:24-bookworm`; Node is not downloaded on every run. `jq` is missing from the image; JSON is read with `node -p`.
+- `ci.yml`, `pr-release-label.yml` and `release.yml` run in the image `node:24-bookworm`; Node is not downloaded on every run. `jq` is missing from the image; JSON is read with `node -p`.
 - `actions/cache` stores `~/.npm` (key: hash of `package-lock.json`). For this, the cache server must be enabled in act_runner (`cache.enabled`, `host` reachable from the job containers, not `localhost`). Without it the step only warns and `npm ci` downloads everything again.
 - `container.force_pull: false` in the runner, so that the image is not pulled again for every job.
 - Implemented in the HomeLab (2026-10-20, act_runner v13.2): `cicd-runner1` and `cicd-runner2` each have their own cache server on `172.17.0.1:8088` (reachable only from the Docker bridge in the LXC), data under `/srv/act-runner/actcache`. For each runner there is a first run without a hit for every new hash of `package-lock.json`. The runner cleans up by itself: unused entries after 7 days, all of them after 30 days at the latest.
