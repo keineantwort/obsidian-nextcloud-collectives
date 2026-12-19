@@ -3,10 +3,10 @@
 
 export type AutoTrigger = 'startup' | 'interval' | 'save' | 'foreground';
 
-/** How wide an automatic request is (ADR 0038): 'queued' = only the pages changed in the debounce window, 'full' = the whole vault. */
+/** How wide an automatic request is (ADR 0039): 'queued' = only the pages changed in the debounce window, 'full' = the whole vault. */
 export type AutoBreadth = 'full' | 'queued';
 
-/** What a vault event was: text edits stay scoped, create/rename/delete need the full run (ADR 0038). */
+/** What a vault event was: text edits stay scoped, create/rename/delete need the full run (ADR 0039). */
 export type ChangeKind = 'modify' | 'structure';
 
 export interface SchedulerConfig {
@@ -75,7 +75,7 @@ export class SyncScheduler {
 	noteChanged(kind: ChangeKind): void {
 		if (!this.started || this.config === null || !this.config.syncOnSave) return;
 		this.clearTimer();
-		// One create/rename/delete in the window is enough: the run covers the full vault (ADR 0038).
+		// One create/rename/delete in the window is enough: the run covers the full vault (ADR 0039).
 		if (kind === 'structure') this.debounceStructure = true;
 		this.debounce = this.timers.setTimeout(() => {
 			this.debounce = null;
