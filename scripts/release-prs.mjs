@@ -5,15 +5,17 @@
 // contributes no labels. Used by release.yml before the bump decision (ADR 0039).
 // Usage: API=<repo api url> TOKEN=<token> node scripts/release-prs.mjs <last-tag> [<rev-range>]
 // <rev-range> defaults to `<last-tag>..HEAD`; the version of <last-tag> must be x.y.z. Prints a JSON array of the label
-// names.
+// names – the exact input for the <labels-json> argument of check-pr-release.mjs and release-decision.mjs; pass the
+// array through unchanged, never join the names with commas (a name may contain a comma).
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
 /**
- * Returns the label names of the merged pull requests represented in `commits` (`{ sha, subject }[]`, the history since
- * the tag). Fetches every page of the pull requests API through `fetchImpl` (default `fetch`).
+ * Returns the label names (one per name, verbatim) of the merged pull requests represented in `commits` (`{ sha,
+ * subject }[]`, the history since the tag). Fetches every page of the pull requests API through `fetchImpl` (default
+ * `fetch`).
  */
 export async function mergedReleaseLabels({ api, token, fetchImpl = fetch, commits }) {
 	const headers = token === undefined || token === '' ? {} : { Authorization: `token ${token}` };
