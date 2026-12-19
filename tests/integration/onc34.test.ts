@@ -1,4 +1,4 @@
-// PLA-58 (ONC-34, ADR 0038): supplementary integration cases for scoped runs against the local Docker Nextcloud.
+// PLA-58 (ONC-34, ADR 0039): supplementary integration cases for scoped runs against the local Docker Nextcloud.
 // These cover the link/attachment/ETag behaviour of a run for few pages, which the unit fakes cannot reproduce.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Collective, PageInfo } from '../../src/api/types';
