@@ -35,13 +35,29 @@ describe('pr-release-label.yml: no code of the pull request runs with github.tok
 		expect(workflow).toContain('if: github.event.pull_request.head.repo.full_name == github.repository');
 	});
 
-	it('takes the checker from the base revision instead of the checkout of the pull request', () => {
+	it('takes the checker from the base revision instead of a plain run out of the checkout', () => {
 		expect(workflow, 'the checker must not run from the pull request checkout').not.toContain(
 			'node scripts/check-pr-release.mjs',
 		);
 		const check = step(CHECK_STEP);
+		expect(check).toContain('if git cat-file -e "${BASE_SHA}:scripts/check-pr-release.mjs" 2>/dev/null; then');
 		expect(check).toContain('git show "${BASE_SHA}:scripts/check-pr-release.mjs"');
 		expect(check).toContain('node "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"');
+	});
+
+	it('uses the copy in the checkout only in the bootstrap else branch of the guarded base extraction', () => {
+		const check = step(CHECK_STEP);
+		const guarded = check.match(/if git cat-file -e[\s\S]*?; then\n([\s\S]*?)^\s*else\n([\s\S]*?)^\s*fi/m);
+		expect(guarded, 'the base extraction must be guarded with an explicit bootstrap else').not.toBeNull();
+		const [, trusted, bootstrap] = guarded!;
+		expect(trusted, 'the trusted path must take the checker from the base revision').toContain(
+			'git show "${BASE_SHA}:scripts/check-pr-release.mjs"',
+		);
+		expect(trusted, 'the trusted path must not copy from the checkout').not.toContain('cp scripts/');
+		expect(
+			bootstrap.trim().startsWith('cp scripts/check-pr-release.mjs'),
+			'the bootstrap fallback must be the copy from the checkout',
+		).toBe(true);
 	});
 
 	it('keeps github.token in the API step only and never hands it to the step with the checker', () => {

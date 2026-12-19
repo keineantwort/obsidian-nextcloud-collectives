@@ -7,11 +7,13 @@ name: PR release label
 # open is re-evaluated before the merge. The workflow name plus the job id form the required check
 # "PR release label / check (pull_request)" in the branch protection of main.
 #
-# Security (PLA-67 H1): no step of this job executes code of the pull request. The checker is extracted from the base
-# revision (git show "${BASE_SHA}:scripts/check-pr-release.mjs"), so the pull request cannot replace it with a version
-# of its own, and the job only runs for pull requests from this repository (head repo check as in preview.yml).
-# github.token exists only in the step that calls the API with curl; the step that runs the checker has no token in its
-# environment. The label names travel as a JSON array and are never split on commas.
+# Security (PLA-67 H1): the workflow token exists only in the step that calls the API with curl, and the step that runs
+# the checker has no token in its environment. The checker is taken from the base revision
+# (git show "${BASE_SHA}:scripts/check-pr-release.mjs") whenever the base branch has it, so the pull request cannot
+# replace it with a version of its own. Only while it does not exist on the base yet – the bootstrap of the very first
+# pull request that introduces it – the copy in the checkout is used, and still only in that token-less step; nothing
+# from the pull request runs together with the workflow token. The job only runs for pull requests from this
+# repository (head repo check as in preview.yml). The label names travel as a JSON array and are never split on commas.
 on:
   pull_request:
     branches: [main]
@@ -55,7 +57,14 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git show "${BASE_SHA}:scripts/check-pr-release.mjs" > "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
+          # Trusted source first: the checker of the base revision. Bootstrap: while the base branch does not have
+          # the checker yet – the first pull request that introduces it – fall back to the copy in the checkout.
+          # Both paths run only here, in this step without a token; the workflow token exists solely in the API step.
+          if git cat-file -e "${BASE_SHA}:scripts/check-pr-release.mjs" 2>/dev/null; then
+            git show "${BASE_SHA}:scripts/check-pr-release.mjs" > "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
+          else
+            cp scripts/check-pr-release.mjs "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
+          fi
           git show "${BASE_SHA}:CHANGELOG.md" > base-CHANGELOG.md
           node "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs" \
             "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" base-CHANGELOG.md CHANGELOG.md
