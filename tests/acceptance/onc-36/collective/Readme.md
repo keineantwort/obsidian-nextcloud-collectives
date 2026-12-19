@@ -1,0 +1,1 @@
+Landing page of the test collective of the PR preview (ONC-36). It comes from `tests/acceptance/onc-36/collective/Readme.md`.

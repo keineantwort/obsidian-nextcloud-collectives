@@ -23,6 +23,7 @@ Installiere es aus den Community-Plugins von Obsidian (siehe [Installation](#ins
 - Links zwischen Seiten: Wikilinks im Vault, Collectives-Links auf dem Server. Links auf eine Überschrift springen in beiden Apps zur Überschrift.
 - Anhänge (Bilder und andere eingebettete Dateien) in beide Richtungen, mit Größenlimit.
 - Konfliktkopien statt Überschreiben: Ändert sich die andere Seite erneut, wird die vorhandene Kopie aktualisiert statt weitere Kopien pro Synchronisierung anzulegen, und ein Dialog, in dem du entscheidest, welche Fassung bleibt.
+- Eine neue Seite, deren Server-Antwort verloren ging, wird kein Duplikat: die nächste Synchronisierung verknüpft deine Notiz mit der leeren Seite und lädt ihren Text hoch.
 - Automatische Synchronisierung: beim Start, im Intervall, nachdem du aufgehört hast zu schreiben, und wenn du auf dem Handy zur App zurückkehrst.
 - Läufe für wenige Seiten: nach reinen Textänderungen und mit dem Befehl **Aktuelle Seite synchronisieren** werden nur die geänderten Seiten gesendet oder aktualisiert. Anlegen, Umbenennen und Löschen von Notizen sowie **Jetzt synchronisieren** synchronisieren den ganzen Vault.
 - Anmeldung im Browser (Nextcloud Login Flow) oder mit App-Passwort. Dein Hauptpasswort wird nie gebraucht.

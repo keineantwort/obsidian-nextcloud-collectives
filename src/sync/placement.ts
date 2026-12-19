@@ -44,19 +44,21 @@ export class Placer {
 	/**
 	 * The parent for the page of the file at `path`. A folder page (the file is the note of its folder) hangs below the page
 	 * that owns the folder above; every other page below the page that owns its own folder. `self` is excluded from the
-	 * search for the owner, so a page never becomes its own parent.
+	 * search for the owner, so a page never becomes its own parent. `virtual: false` keeps the lookup read-only: the missing
+	 * folder page is not created then, and a folder without a page simply has no parent.
 	 */
-	parentFor(path: string, options: { self: PageId | null; folderPage: boolean }): ParentRef | null {
+	parentFor(path: string, options: { self: PageId | null; folderPage: boolean; virtual?: boolean }): ParentRef | null {
 		const collectiveId = this.collectiveOf(path);
 		if (collectiveId === undefined) return null;
 		const dir = dirnameOf(path);
 		const isRoot = !dir.includes('/');
 		const asNote = options.folderPage || (!isRoot && this.isNoteOfItsFolder(path, options.self));
+		const createVirtual = options.virtual !== false;
 		if (asNote) {
 			if (isRoot) return null; // the landing page has no parent
-			return this.ownerOfDir(dirnameOf(dir), collectiveId, path);
+			return this.ownerOfDir(dirnameOf(dir), collectiveId, path, createVirtual);
 		}
-		return this.ownerOfDir(dir, collectiveId, path);
+		return this.ownerOfDir(dir, collectiveId, path, createVirtual);
 	}
 
 	/** True if the new file at `path` is the note of its folder: its stem names the folder and no other page owns the folder. */
@@ -67,8 +69,8 @@ export class Placer {
 		return pathKey(stemOf(path)) === pathKey(lastSegment(dir));
 	}
 
-	/** The page that owns folder `dir`, creating virtual parents for folders without a page. */
-	private ownerOfDir(dir: string, collectiveId: CollectiveId, selfPath: string): ParentRef | null {
+	/** The page that owns folder `dir`, creating virtual parents for folders without a page (unless `createVirtual` is false). */
+	private ownerOfDir(dir: string, collectiveId: CollectiveId, selfPath: string, createVirtual = true): ParentRef | null {
 		if (!dir.includes('/')) {
 			const landing = this.ctx.tree.landing.get(collectiveId);
 			return landing === undefined ? null : { kind: 'page', pageId: landing };
@@ -80,7 +82,7 @@ export class Placer {
 		if (note !== null) return note;
 		const leaf = this.refOfFile(`${dirnameOf(dir)}/${name}.md`, selfPath);
 		if (leaf !== null) return leaf;
-		return this.virtualParent(dir, name, collectiveId);
+		return createVirtual ? this.virtualParent(dir, name, collectiveId) : null;
 	}
 
 	/** Reference to the page of the local file at `path` (an existing page, or a page this plan creates), or null. */

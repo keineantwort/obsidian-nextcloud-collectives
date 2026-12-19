@@ -356,7 +356,8 @@ A push whose remote version cannot be confirmed (e.g. a proxy without `Last-Modi
 
 | Case | Detection | Action |
 |---|---|---|
-| New remote page | ID not in state | create the file locally |
+| New remote page | ID not in state | create the file locally. A user file without `nc_page_id` at the target path keeps the target: the remote text becomes a conflict copy next to it (status `collision`) |
+| Lost answer to `POST pages` | like "New remote page", but `size` 0, not the landing page, exactly one unknown page of the collective with the same `parentId` and sanitized title, and the user file at the target is not the `localPath` of a `collision` | link that file to the page and upload its text (`recover`, [ADR 0038](adr/0038-recover-lost-post-response-by-title-parent-and-empty-remote.md)): remote read first – empty → save the state first, then upload; equal → only link; different → conflict copy of the remote text, nothing overwritten. Emoji and tags already in the note become the page's; a 412 on the upload hands over to 7.3. Ambiguous candidates, landing pages, unreachable parents and collision files keep the conflict copy |
 | New local file | no `nc_page_id` | determine the parent page from the folder → `POST pages/{parentId}` → content via `PUT` → `nc_page_id` into the frontmatter. Tags and emoji already in the note become the page's |
 | Remote renamed/moved | same ID, different `filePath`/`fileName`/`parentId` | rename/move locally (`fileManager.renameFile`, updates links) |
 | Local renamed/moved | same ID, different `localPath` | `PUT pages/{id}` with `title`/`parentId`; folder change into another collective → `…/to/{newCId}`, then assign the tags again |
