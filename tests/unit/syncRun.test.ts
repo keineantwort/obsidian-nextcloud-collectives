@@ -911,7 +911,7 @@ describe('runSync: version check and debug log', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ONC-34: scoped runs for few pages (ADR 0039).
+// ONC-34: scoped runs for few pages (ADR 0040).
 // ---------------------------------------------------------------------------
 
 /** A dirty queue of the given files, as the controller hands it to the run (drain without keys, take with keys). */
@@ -927,7 +927,7 @@ function dirtyOf(...paths: string[]): { queue: DirtyQueue; dirty: (keys?: Iterab
 	return { queue, dirty, taken };
 }
 
-describe('runSync: scoped runs for few pages (ADR 0039)', () => {
+describe('runSync: scoped runs for few pages (ADR 0040)', () => {
 	it('runs content operations for the changed pages of the window only and leaves the other notes alone', async () => {
 		const server = new FakeNextcloud();
 		const vault = new MemoryVault();

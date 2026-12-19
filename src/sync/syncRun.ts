@@ -70,7 +70,7 @@ export interface SyncRunDeps {
 	 * taken (DirtyQueue.drain()); with `keys` only those keys are taken and the rest stays for a later run (DirtyQueue.take()).
 	 */
 	dirty: (keys?: Iterable<string>) => ReadonlySet<string>;
-	/** A run for few pages only (ADR 0039): content operations for its targets, one pass, no questions. Omitted = full vault. */
+	/** A run for few pages only (ADR 0040): content operations for its targets, one pass, no questions. Omitted = full vault. */
 	scope?: SyncScope;
 	/**
 	 * Asks the user the planner's questions (architecture §7.4). Resolves with an answer per proposal id; a missing answer counts as
@@ -129,7 +129,7 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 	const skips: Skip[] = [];
 	const decisions = new Map<string, Decision>();
 	let first = true;
-	/** The scope of this run (ADR 0039); once reset, the rest of the run is a full run. */
+	/** The scope of this run (ADR 0040); once reset, the rest of the run is a full run. */
 	let scoped = deps.scope;
 	/** Target pages of the scoped run, for the result's page count; null = full run. */
 	let targetCount: number | null = null;
@@ -154,13 +154,13 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 			if (scoped === undefined) {
 				dirty = deps.dirty();
 			} else {
-				// A change window takes the whole batch, the command only the keys of its pages (ADR 0039).
+				// A change window takes the whole batch, the command only the keys of its pages (ADR 0040).
 				dirty = scoped.queued ? deps.dirty() : deps.dirty(scoped.targets.map((target) => target.key));
 				const pages = new Set<PageId>(scoped.targets.map((target) => target.pageId));
 				if (scoped.queued) {
 					const resolved = resolveDirtyPages(dirty, local, state);
 					if (resolved === null) {
-						// A changed note names no known page: its change may not be dropped, so this run becomes a full run (ADR 0039).
+						// A changed note names no known page: its change may not be dropped, so this run becomes a full run (ADR 0040).
 						scoped = undefined;
 						targeted = null;
 						deps.log.info('Scoped request needs the full vault: a changed note belongs to no known page');
@@ -179,7 +179,7 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 				remoteMeta,
 				paths,
 				dirty,
-				// No remote-change comparison and no trash search in a scoped run (ADR 0039); its target pages are content-only.
+				// No remote-change comparison and no trash search in a scoped run (ADR 0040); its target pages are content-only.
 				remoteChanged: targeted === null ? await findRemoteChanged(state, remote, local, deps.vault, clients.webdav, deps.log, links) : new Set<PageId>(),
 				remoteTrash: targeted === null ? await findRemoteTrash(state, remote, local, clients.collectives) : new Map<PageId, CollectiveId>(),
 				decisions,
@@ -224,7 +224,7 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 				occupied: local.occupied,
 			});
 			addResult(total, result);
-			// A scoped run is one pass (ADR 0039). Otherwise another pass finds what depended on this one (a new collective's
+			// A scoped run is one pass (ADR 0040). Otherwise another pass finds what depended on this one (a new collective's
 			// pages, a folder page's moved note). A failure ends the loop.
 			if (targeted !== null || !plan.followUp || result.failed > 0) break;
 		}
