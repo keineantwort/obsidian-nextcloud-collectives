@@ -25,7 +25,7 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0019](0019-tags-emoji-push-and-tags-property.md) | Tags and emoji: push via the metaHash, the `tags` property stays page content | accepted |
 | [0020](0020-links-index-anchors-and-hash.md) | Links: page index, anchors unchanged, hash in the remote format | accepted, anchors superseded by 0036 |
 | [0021](0021-attachments-embeds-index-and-reconciliation.md) | Attachments: embeds via the index, reconciliation via ETags, step after the content | accepted |
-| [0022](0022-automation-mutex-login-flow-and-throttled-saving.md) | Automation: mutex with re-run flag, silent auto runs, Login Flow v2, throttled saving | accepted |
+| [0022](0022-automation-mutex-login-flow-and-throttled-saving.md) | Automation: mutex with re-run flag, silent auto runs, Login Flow v2, throttled saving | accepted, debounced-edit full runs and the "Sync current page" deferral superseded by 0039 |
 | [0023](0023-release-version-check-log-and-ci.md) | Release: version check, log view, release CI | accepted, integration test trigger superseded by 0024 |
 | [0024](0024-integration-tests-split-pr-and-nightly.md) | Integration tests split: current version and latest per PR, older versions and performance nightly | accepted, paths filter superseded by 0026, nightly condition refined by 0029 |
 | [0025](0025-english-documentation-user-manual-and-architecture.md) | English documentation, user manual, architecture instead of plan | accepted |
