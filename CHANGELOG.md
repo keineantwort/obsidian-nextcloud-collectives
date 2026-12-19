@@ -2,6 +2,19 @@
 
 The changes that matter to users, newest first. The section of a version becomes the description of its release on Forgejo and GitHub (`scripts/release-notes.mjs`); `npm run release:check` fails without it ([docs/release.md](docs/release.md)).
 
+## Unreleased
+
+### Added
+
+- If the attachment on the server changes again while a conflict is still open, the plugin updates the existing conflict copy instead of creating one more copy per sync. A read error on the copy creates a new copy instead of stopping the run.
+
+### Fixed
+
+- The sync works behind a proxy that turns the server's ETags into weak ones (for example when it compresses the responses): pushes no longer end in the same 412 again and again.
+- Links to headings with umlauts, spaces or other characters a URL cannot carry find the right position again; the plugin maps the anchor over the headings of the target page.
+- When the response to a newly created page is lost on the way, the next sync finds that page again and links it into the note instead of creating a second page.
+- Several conflict copies of attachments created in one sync no longer collide on the same name.
+
 ## 0.3.4 – 2026-10-31
 
 ### Added

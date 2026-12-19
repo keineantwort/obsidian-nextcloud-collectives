@@ -1,0 +1,70 @@
+name: PR release label
+
+# The mandatory release-label check on every pull request against main (ADR 0039, docs/release.md): the pull request
+# carries exactly one of the labels release:major, release:minor, release:fix or release:none, and for the first three
+# a new list entry under "## Unreleased" in CHANGELOG.md (scripts/check-pr-release.mjs). The run happens on every pull
+# request event including labeled and unlabeled, without a paths filter, so a label change while the pull request is
+# open is re-evaluated before the merge. The workflow name plus the job id form the required check
+# "PR release label / check (pull_request)" in the branch protection of main.
+#
+# Security (PLA-67 H1): the workflow token exists only in the step that calls the API with curl, and the step that runs
+# the checker has no token in its environment. The checker is taken from the base revision
+# (git show "${BASE_SHA}:scripts/check-pr-release.mjs") whenever the base branch has it, so the pull request cannot
+# replace it with a version of its own. Only while it does not exist on the base yet – the bootstrap of the very first
+# pull request that introduces it – the copy in the checkout is used, and still only in that token-less step; nothing
+# from the pull request runs together with the workflow token. The job only runs for pull requests from this
+# repository (head repo check as in preview.yml). The label names travel as a JSON array and are never split on commas.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  check:
+    # Only pull requests from this repository: a fork cannot turn the required check green, and no code outside the
+    # repository is executed with a token of this repository.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    # Node comes with the image, so no download per run (as in ci.yml).
+    container: node:24-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The changelog and the checker of the base are read from the base sha; the full history also covers pull
+          # requests whose own branch is behind or ahead of main. No workflow token stays in the git configuration:
+          # the labels come from the API, the checks from objects that are already fetched.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only this step carries github.token, and it runs nothing that comes from the pull request: curl to the pull
+      # request endpoint and an inline node -p expression that turns the response into a JSON array of label names.
+      - name: Read the current labels of the pull request
+        env:
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          # The current labels come from the API: a queued run must see a label change that happened after it was
+          # queued. The names reach node as one quoted argument and never become shell text; the JSON array goes to a
+          # file outside the checkout.
+          RESPONSE=$(curl -sS --fail-with-body -H "Authorization: token ${TOKEN}" "${API}/pulls/${PR}") || exit 1
+          node -p 'JSON.stringify(JSON.parse(process.argv[1]).labels.map((label) => label.name))' \
+            "${RESPONSE}" > "${RUNNER_TEMP:-/tmp}/pr-labels.json"
+
+      # No token in this environment: the checker comes from the base revision, the base changelog from the base sha,
+      # and the changelog of the pull request is only read as data (scripts/check-pr-release.mjs, JSON labels array).
+      - name: Check the release label and the changelog entry
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Trusted source first: the checker of the base revision. Bootstrap: while the base branch does not have
+          # the checker yet – the first pull request that introduces it – fall back to the copy in the checkout.
+          # Both paths run only here, in this step without a token; the workflow token exists solely in the API step.
+          if git cat-file -e "${BASE_SHA}:scripts/check-pr-release.mjs" 2>/dev/null; then
+            git show "${BASE_SHA}:scripts/check-pr-release.mjs" > "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
+          else
+            cp scripts/check-pr-release.mjs "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
+          fi
+          git show "${BASE_SHA}:CHANGELOG.md" > base-CHANGELOG.md
+          node "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs" \
+            "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" base-CHANGELOG.md CHANGELOG.md

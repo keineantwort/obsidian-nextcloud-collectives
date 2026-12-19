@@ -64,7 +64,8 @@ The full list is in [AGENTS.md](AGENTS.md#hard-rules). The ones that surprise pe
 - One topic per pull request, split into meaningful commits.
 - `npm run build`, `npm run lint`, `npm test` and `npm run test:int` are green; new logic has tests.
 - The description says what changed, what you tested by hand (desktop, mobile) and what is left open ([template](.forgejo/pull_request_template.md)).
-- The merge to `main` runs the release workflow: only a raised version in `manifest.json` ships, without it the run ends with a successful skip and no artifact ([docs/release.md](docs/release.md)).
+- Every pull request against `main` carries exactly one label `release:major`, `release:minor`, `release:fix` or `release:none`; a required check enforces it and, for the first three, a new entry under `## Unreleased` in `CHANGELOG.md` with the changes users notice. Do not edit the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`) by hand.
+- The merge to `main` runs the release workflow: it raises the version from the labels of the merged pull requests, commits it to `main` and publishes it with the tag; without a bumping label the run ends green without a version change ([docs/release.md](docs/release.md), [ADR 0039](docs/adr/0039-release-version-from-pr-labels.md)).
 - A change with a visible effect in Obsidian ships a test case with a guide in English and German in `tests/acceptance/onc-<issue>/` ([AGENTS.md › Manual acceptance](AGENTS.md#manual-acceptance)). For pull requests from this repository, the workflow `preview.yml` deploys a preview on the maintainer's LAN: Obsidian in the browser with the PR build, a test Nextcloud and the test case, linked in a comment on the pull request. Pull requests from forks get no preview; the maintainer checks them locally.
 - Never commit credentials; anonymize fixtures.
 

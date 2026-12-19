@@ -1,8 +1,8 @@
 # 0037 – The release workflow runs on every push to main
 
-- Status: accepted
+- Status: accepted, the source of the version and the bump decision superseded by [0039](0039-release-version-from-pr-labels.md); the rollback and partial-publication rules stay
 - Date: 2026-12-11
-- Related: [0032](0032-release-workflow-sets-the-tag.md) (the manual start is superseded here), [0023](0023-release-version-check-log-and-ci.md), [docs/release.md](../release.md), issue ONC-76
+- Related: [0032](0032-release-workflow-sets-the-tag.md) (the manual start is superseded here), [0039](0039-release-version-from-pr-labels.md) (the version source and the bump decision are superseded here), [0023](0023-release-version-check-log-and-ci.md), [docs/release.md](../release.md), issue ONC-76
 
 ## Context
 
