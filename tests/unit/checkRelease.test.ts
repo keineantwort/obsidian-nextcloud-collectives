@@ -69,3 +69,25 @@ describe('release notes from CHANGELOG.md', () => {
 		expect(problems.join('\n')).toMatch(/CHANGELOG\.md/);
 	});
 });
+
+describe('checkRelease: package-lock.json', () => {
+	type FilesWithLock = typeof ok & { lock: { version: string; packages: { '': { version: string } } } };
+	const checkWithLock = checkRelease as (files: FilesWithLock, tag?: string) => string[];
+	const okLock: FilesWithLock = { ...ok, lock: { version: '1.2.3', packages: { '': { version: '1.2.3' } } } };
+
+	it('accepts a lockfile that agrees in both version fields', () => {
+		expect(checkWithLock(okLock)).toEqual([]);
+	});
+
+	it('rejects a differing top-level lockfile version', () => {
+		const problems = checkWithLock({ ...okLock, lock: { version: '1.2.2', packages: { '': { version: '1.2.3' } } } });
+		expect(problems).toHaveLength(1);
+		expect(problems.join('\n')).toMatch(/package-lock\.json/);
+	});
+
+	it('rejects a differing packages[""].version of the lockfile', () => {
+		const problems = checkWithLock({ ...okLock, lock: { version: '1.2.3', packages: { '': { version: '1.2.1' } } } });
+		expect(problems).toHaveLength(1);
+		expect(problems.join('\n')).toMatch(/package-lock\.json/);
+	});
+});

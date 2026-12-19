@@ -40,6 +40,7 @@ npm run nc:down
 ## Definition of done
 
 - The issue's acceptance criteria are met.
+- Every pull request against `main` carries exactly one of `release:major`, `release:minor`, `release:fix`, `release:none`, chosen from what users notice (the maintainer sets the label; see `docs/release.md`). User-visible changes have a new entry under `## Unreleased` in `CHANGELOG.md`; `release:major`/`minor`/`fix` require it. The version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`) are never edited by hand – the release workflow raises them (ADR 0039).
 - `npm run build`, `npm run lint`, `npm test` and `npm run test:int` are green.
 - New logic has tests; planner cases are tested individually.
 - Docs updated: architecture, ADR, API notes as needed; README and user manual in English **and** German for user-visible changes, settings reference (`docs/user/*/settings.md`) for every added or changed setting.

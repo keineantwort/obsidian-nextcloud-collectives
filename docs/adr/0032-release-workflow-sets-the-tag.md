@@ -1,8 +1,8 @@
 # 0032 – The release workflow sets the tag
 
-- Status: accepted, the manual start superseded by [0037](0037-release-on-every-push-to-main.md)
+- Status: accepted, the manual start superseded by [0037](0037-release-on-every-push-to-main.md), the version raise before the merge and the tag on the triggering commit superseded by [0039](0039-release-version-from-pr-labels.md)
 - Date: 2026-10-31
-- Related: [0023](0023-release-version-check-log-and-ci.md), [docs/release.md](../release.md)
+- Related: [0023](0023-release-version-check-log-and-ci.md), [0039](0039-release-version-from-pr-labels.md) (version raise and tag target superseded here), [docs/release.md](../release.md)
 
 ## Context
 

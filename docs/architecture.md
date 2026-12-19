@@ -220,8 +220,12 @@ tests/
 scripts/
   dev-nextcloud/          docker compose test server with Collectives (several Nextcloud versions)
   ci/affects-tests.sh     whether a change affects the integration tests (integration.yml, nightly.yml)
-  release-decision.mjs    release.yml: release, skip or fail per event and publication state
-  check-release.mjs       release consistency check (versions, CHANGELOG.md section)
+  check-pr-release.mjs    PR check: exactly one release label and a new entry under Unreleased (ADR 0039)
+  release-prs.mjs         the labels of the pull requests merged since the last tag (ADR 0039)
+  bump-version.mjs        raises the four version fields and renames the Unreleased section (ADR 0039)
+  release-decision.mjs    release.yml: release, skip or fail per event and publication state (ADR 0037);
+                          bump, publish or none per last tag, PR labels and version commit (ADR 0039)
+  check-release.mjs       release consistency check (four version fields, CHANGELOG.md section)
   release-notes.mjs       release description from CHANGELOG.md for release.yml
   ci/wait-for-checks.mjs  release.yml waits for the checks of the commit
   preview/                PR preview (preview.yml): Compose stack, deploy/teardown/cleanup (preview.mjs),
@@ -524,7 +528,7 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Integration | `scripts/dev-nextcloud/docker-compose.yml` (Nextcloud + Collectives + Teams/Circles), tests for the API client and end-to-end sync with an in-memory vault fake (`tests/integration/`) | yes; in CI the current Nextcloud major version and `latest` on every pull request and merge (`integration.yml`), the two versions before and the performance test nightly (`nightly.yml`) ([ADR 0023](adr/0023-release-version-check-log-and-ci.md), [ADR 0024](adr/0024-integration-tests-split-pr-and-nightly.md)) |
 | Performance | `tests/integration/performance.test.ts`: 500 pages, idle sync < 5 s on a LAN (`npm run test:perf`) | nightly |
 | Acceptance | test case per change with a visible effect (`tests/acceptance/onc-<issue>/`: vault, collective, guide EN/DE), checked by the owner in the PR preview: Obsidian in the browser with the PR build, a test Nextcloud and the build files for a phone (`preview.yml`, [ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)) | for every pull request with a visible effect (`AGENTS.md`, "Manual acceptance") |
-| Manual | checklist `docs/manual-test.md`: desktop macOS, iOS, Android; offline editing; concurrent editing in the browser | before every release |
+| Manual | checklist `docs/manual-test.md`: desktop macOS, iOS, Android; offline editing; concurrent editing in the browser | before the merge of a pull request with `release:major`, `release:minor` or `release:fix` ([ADR 0039](adr/0039-release-version-from-pr-labels.md)) |
 
 Integration tests never run against production servers. The permission cases (a member, not an admin, may neither rename nor delete a collective) are covered by unit tests only, because the test server has a single user.
 

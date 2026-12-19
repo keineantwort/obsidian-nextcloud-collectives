@@ -159,3 +159,65 @@ describe('release.yml step order for a skipped version', () => {
 		}
 	});
 });
+
+describe('release.yml: the version bump flow (ONC-83)', () => {
+	it('bumps the version only after the checks of the merge commit are green', () => {
+		const wait = workflow.indexOf('      - name: Wait for the checks of this commit');
+		const bump = workflow.search(/ {6}- name:[^\n]*[Bb]ump/);
+		expect(bump, 'release.yml has no step that bumps the version').toBeGreaterThanOrEqual(0);
+		expect(bump).toBeGreaterThan(wait);
+	});
+
+	it('creates tag and release only after the version commit is pushed', () => {
+		const bump = workflow.search(/ {6}- name:[^\n]*[Bb]ump/);
+		const tag = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		expect(bump, 'release.yml has no step that bumps the version').toBeGreaterThanOrEqual(0);
+		expect(bump).toBeLessThan(tag);
+	});
+
+	it('waits also for the checks of the version commit before it publishes', () => {
+		const waits = [...workflow.matchAll(/ {6}- name: Wait for the checks/g)].map((m) => m.index ?? -1);
+		const tag = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		expect(waits.length, 'the checks of the version commit are never waited for').toBeGreaterThanOrEqual(2);
+		expect(waits[waits.length - 1]).toBeLessThan(tag);
+	});
+
+	it('describes and tags the version commit, not the commit that triggered the run', () => {
+		const at = workflow.indexOf('      - name: Prepare the release description');
+		const step = workflow.slice(at, workflow.indexOf('\n      - ', at));
+		expect(step).not.toContain('GITHUB_SHA');
+		expect(step).toMatch(/rev-parse HEAD|version_commit/);
+	});
+});
+
+describe('release.yml: the labels travel as a JSON array', () => {
+	/** The body of the step whose head line contains `marker`, up to the next step. */
+	const step = (marker: string): string => {
+		const at = workflow.indexOf(marker);
+		expect(at, `the step "${marker}" is missing from release.yml`).toBeGreaterThanOrEqual(0);
+		// The next head line of a step – or the comment block that introduces the following step (indent 6).
+		const ends = [workflow.indexOf('\n      - ', at), workflow.indexOf('\n      # ', at)].filter((i) => i > at);
+		return workflow.slice(at, ends.length === 0 ? workflow.length : Math.min(...ends));
+	};
+
+	it('passes the JSON array of release-prs.mjs unchanged to decideBump', () => {
+		const decide = step('Decide whether to release this version');
+		expect(decide).toContain('LABELS_JSON=$(TOKEN="$FORGEJO_TOKEN" node scripts/release-prs.mjs "$LAST_TAG")');
+		expect(decide).toContain('node scripts/release-decision.mjs bump "$VERSION" "$LAST_TAG" "$LABELS_JSON"');
+	});
+
+	it('never joins or splits the label names on commas (PLA-67 M2)', () => {
+		expect(workflow, 'label names must never be joined on commas').not.toContain('join(",")');
+		expect(workflow, 'label names must never be split on commas').not.toContain('split(",")');
+	});
+
+	it('keeps the workflow token behaviour of the checkout explicit', () => {
+		const checkout = step('- uses: actions/checkout@v4');
+		expect(checkout).toContain('persist-credentials: false');
+		expect(checkout).toContain('fetch-depth: 0');
+	});
+
+	it('ends with a newline', () => {
+		expect(workflow.endsWith('\n'), 'release.yml must end with a newline').toBe(true);
+	});
+});

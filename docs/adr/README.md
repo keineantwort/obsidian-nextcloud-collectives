@@ -35,11 +35,12 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0029](0029-skip-integration-tests-for-documentation-on-main.md) | Skip the integration and nightly tests for documentation-only changes on main too | accepted |
 | [0030](0030-no-github-artifact-attestations.md) | No GitHub artifact attestations for the release files | accepted |
 | [0031](0031-declarative-settings-definitions.md) | Settings as declarative definitions for the settings search, classic rendering as fallback for Obsidian < 1.13 | accepted |
-| [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted, manual start superseded by 0037 |
+| [0032](0032-release-workflow-sets-the-tag.md) | The release workflow sets the tag after checking that the version is not released yet | accepted, manual start superseded by 0037, version raise and tag target superseded by 0039 |
 | [0033](0033-factory-go-label-triggers-paperclip.md) | The label `factory:go` hands an issue to the Paperclip factory (owner only) | accepted |
 | [0034](0034-attachment-conflict-copy-update-and-state-v2.md) | Update attachment conflict copies in place, sync state schema version 2 | accepted |
 | [0035](0035-pr-preview-with-manual-acceptance.md) | PR preview with manual acceptance: Obsidian in the browser, test Nextcloud and test case per pull request | accepted |
 | [0036](0036-heading-anchor-mapping.md) | Links: heading anchors mapped over the target's headings | accepted |
-| [0037](0037-release-on-every-push-to-main.md) | The release workflow runs on every push to `main`; published versions skip on a push, partial ones fail | accepted |
+| [0037](0037-release-on-every-push-to-main.md) | The release workflow runs on every push to `main`; published versions skip on a push, partial ones fail | accepted, version source and bump decision superseded by 0039 |
 | [0038](0038-recover-lost-post-response-by-title-parent-and-empty-remote.md) | A lost `POST /pages` response is recognised by title, parent and empty remote and linked to the note | accepted |
+| [0039](0039-release-version-from-pr-labels.md) | The version comes from the PR labels; the release workflow pushes the version commit | accepted |
 | [0040](0040-page-sync-content-only-scoped-runs.md) | Page sync: content-only scoped runs with full context | proposed |
