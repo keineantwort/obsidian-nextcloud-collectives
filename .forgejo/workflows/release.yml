@@ -65,12 +65,13 @@ jobs:
             LAST_TAG=""
           fi
           if [ -n "$LAST_TAG" ]; then
+            # release-prs.mjs prints the label names as a JSON array; label names are data and are passed through
+            # unchanged to decideBump (ADR 0039) – never joined on commas and never split on them.
             LABELS_JSON=$(TOKEN="$FORGEJO_TOKEN" node scripts/release-prs.mjs "$LAST_TAG")
           else
             LABELS_JSON="[]"
           fi
-          LABELS=$(node -p 'JSON.parse(process.argv[1]).join(",")' "$LABELS_JSON")
-          BUMP=$(node scripts/release-decision.mjs bump "$VERSION" "$LAST_TAG" "$LABELS")
+          BUMP=$(node scripts/release-decision.mjs bump "$VERSION" "$LAST_TAG" "$LABELS_JSON")
           BUMP_ACTION=$(node -p 'JSON.parse(process.argv[1]).action' "$BUMP")
           HUNG_COMMIT=$(node -p 'const d = JSON.parse(process.argv[1]); d.versionCommit ?? ""' "$BUMP")
           echo "bump_action=${BUMP_ACTION}" >> "$GITHUB_OUTPUT"
