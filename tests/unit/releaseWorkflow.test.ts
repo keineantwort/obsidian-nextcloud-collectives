@@ -190,6 +190,41 @@ describe('release.yml: the version bump flow (ONC-83)', () => {
 	});
 });
 
+describe('release.yml: the version push authenticates without the API user endpoint (PLA-77)', () => {
+	/** The body of the step whose head line contains `marker`, up to the next step. */
+	const step = (marker: string): string => {
+		const at = workflow.indexOf(marker);
+		expect(at, `the step "${marker}" is missing from release.yml`).toBeGreaterThanOrEqual(0);
+		const ends = [workflow.indexOf('\n      - ', at), workflow.indexOf('\n      # ', at)].filter((i) => i > at);
+		return workflow.slice(at, ends.length === 0 ? workflow.length : Math.min(...ends));
+	};
+
+	it('pushes with a fixed basic identity instead of asking GET /api/v1/user for the login', () => {
+		const bump = step('Bump the version files and push the version commit');
+		expect(bump).toContain("printf 'x-access-token:%s' \"${FORGEJO_TOKEN}\"");
+		expect(bump).toContain('http.extraheader=Authorization: Basic ${AUTH}');
+		expect(bump, 'the bump step must not call the API at all').not.toMatch(/\bcurl\b|^\s+API:/m);
+		expect(workflow, 'no step may look up the login of RELEASE_TOKEN').not.toContain('${API}/user');
+	});
+
+	it('keeps the credential masked and out of the URL', () => {
+		const bump = step('Bump the version files and push the version commit');
+		expect(bump).toContain('echo "::add-mask::${AUTH}"');
+		expect(bump, 'a token in a URL would be printed by git on an error').not.toContain('://');
+	});
+
+	it('keeps the check order: merge checks, version bump, version commit checks, tag', () => {
+		const waits = [...workflow.matchAll(/ {6}- name: Wait for the checks[^\n]*/g)].map((m) => m.index ?? -1);
+		const bump = workflow.search(/ {6}- name:[^\n]*[Bb]ump/);
+		const tag = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		expect(waits, 'both waits (merge commit and version commit) must exist').toHaveLength(2);
+		expect(bump, 'release.yml has no step that bumps the version').toBeGreaterThanOrEqual(0);
+		expect(waits[0], 'the bump runs before the checks of the merge commit').toBeLessThan(bump);
+		expect(waits[1], 'the checks of the version commit never wait after the bump').toBeGreaterThan(bump);
+		expect(waits[1], 'tag and release come before the checks of the version commit').toBeLessThan(tag);
+	});
+});
+
 describe('release.yml: the labels travel as a JSON array', () => {
 	/** The body of the step whose head line contains `marker`, up to the next step. */
 	const step = (marker: string): string => {
