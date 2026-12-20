@@ -156,10 +156,12 @@ jobs:
           node scripts/bump-version.mjs "${VERSION}"
           npm run release:check
           # The push authenticates with the RELEASE_TOKEN under a fixed identity: Forgejo reads the password side of
-          # a basic credential as the access token (GitHub's OAuth Git-over-HTTPS behaviour, inherited by Forgejo –
-          # verified against Forgejo 17.0.4 with a write:repository token) and ignores the username, so the run never
-          # asks GET /api/v1/user for a login: that endpoint needs the read:user scope, which RELEASE_TOKEN must not
-          # carry (ONC-83, HTTP 403). The token is only ever a credential, never part of a URL (git would print it).
+          # a basic credential as the access token and ignores the username (tokenFromAuthorizationBasic in
+          # services/auth/method/util.go, reached first on Git routes through buildGitAuthGroup in
+          # routers/web/web.go – official Forgejo v17.0.4 source, GitHub's OAuth Git-over-HTTPS behaviour), so the
+          # run never asks GET /api/v1/user for a login: that endpoint needs the read:user scope, which RELEASE_TOKEN
+          # must not carry (ONC-83, HTTP 403). The token is only ever a credential, never part of a URL (git would
+          # print it).
           AUTH=$(printf 'x-access-token:%s' "${FORGEJO_TOKEN}" | base64 | tr -d '\n')
           echo "::add-mask::${AUTH}"
           git -c user.name="Release workflow" -c user.email="release@users.noreply.home.msc.wtf" \
