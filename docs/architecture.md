@@ -532,6 +532,23 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 
 Integration tests never run against production servers. The permission cases (a member, not an admin, may neither rename nor delete a collective) are covered by unit tests only, because the test server has a single user.
 
+### Coverage and thresholds (ONC-38)
+
+Unit coverage is collected with `@vitest/coverage-v8` (dev dependency, same version as `vitest`, nothing in the plugin bundle) in `vitest.config.ts`. It covers **all of `src/`** – `coverage.include: ['src/**']` loads every file, so files without tests are reported at 0 % instead of staying invisible (Vitest 4 no longer has `coverage.all`).
+
+- **Run:** `npm run test:coverage` (`vitest run --config vitest.config.ts --coverage`). `npm test` stays the plain unit run without coverage, so local runs and the definition of done stay fast. The report is written to `coverage/` (git-ignored).
+- **Enforced:** at least 90 % **lines per group**, aggregated over the whole group (not per file), one glob per group in `coverage.thresholds`:
+
+  | Group | Threshold glob |
+  |---|---|
+  | Planner family | `src/sync/{plan*,scopePlan,decide,placement,locate,treeIndex}.ts` |
+  | Mapping | `src/mapping/**` |
+  | HTTP error mapping | `src/api/{http,errorDetail}.ts` |
+
+  A group below 90 % lines fails the run with exit code 1; the report names the glob that was missed.
+- **Reported only:** every other metric (statements, branches, functions) and the lines of all remaining modules – `src/sync/executor*`, the UI helpers, `src/api/*` outside the group, `main.ts` and so on. The ≥ 90 % targets for `executor` and the UI helpers stay stated targets, not gates. No global threshold is set on purpose: glob files also count into a global threshold, and the UI and `main.ts` are at 0–36 % in unit tests.
+- **CI:** the unit step of `ci.yml` runs `npm run test:coverage`, so every pull request and every push to `main` enforces the three group thresholds. Nothing in the coverage run touches `vitest.integration.config.ts`, `vitest.performance.config.ts` or the release workflows.
+
 ## 14. Risks
 
 | Risk | Effect | Mitigation |
