@@ -18,10 +18,19 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A new push to the same branch replaces the run that is still going (the cleanup step runs on cancel as well).
+# One run of this workflow at a time. Every run starts its test server under the same Compose project and port for its
+# version (Nextcloud 35: nc-test-35 on 8135) and first deletes what it finds there (see the "Start Nextcloud" step).
+# Until 2026-12-19 the group was tied to the branch (integration-${{ github.ref }}, cancel-in-progress: true), so a run
+# for a pull request and a run for the push to main executed at the same time and, landing on one Docker host, deleted
+# each other's server: in run 348 the "down -v" of the newer run killed the server the older run was testing against,
+# and the cleanup of the older run then stopped the fresh container of the newer one (exit 137 after the stop grace
+# period). Both jobs failed there and neither test run reached its end (ADR 0040). The group now has one name for
+# every branch and does not cancel: Forgejo executes the runs of a group one after the other (best-effort, see
+# docs/ci-runner.md). A newer push does not replace a run that is already going; it follows it. The cleanup step still
+# runs when a run is cancelled by hand or hits the timeout.
 concurrency:
-  group: integration-${{ github.ref }}
-  cancel-in-progress: true
+  group: integration
+  cancel-in-progress: false
 
 jobs:
   integration:
