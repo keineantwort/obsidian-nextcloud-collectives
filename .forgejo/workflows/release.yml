@@ -152,19 +152,15 @@ jobs:
         if: steps.decide.outputs.action == 'release' && steps.decide.outputs.bump_action == 'bump'
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          API: ${{ github.server_url }}/api/v1
         run: |
           node scripts/bump-version.mjs "${VERSION}"
           npm run release:check
-          # The push authenticates as the RELEASE_TOKEN user: the token is the password of that user's login in a
-          # basic credential, never part of a URL (git would print it on an error).
-          USER_JSON=$(curl -sS --fail-with-body -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/user") || exit 1
-          LOGIN=$(node -p 'JSON.parse(process.argv[1]).login ?? ""' "${USER_JSON}")
-          if [ -z "${LOGIN}" ]; then
-            echo "The RELEASE_TOKEN answered /user without a login; cannot push the version commit." >&2
-            exit 1
-          fi
-          AUTH=$(printf '%s:%s' "${LOGIN}" "${FORGEJO_TOKEN}" | base64 | tr -d '\n')
+          # The push authenticates with the RELEASE_TOKEN under a fixed identity: Forgejo reads the password side of
+          # a basic credential as the access token (GitHub's OAuth Git-over-HTTPS behaviour, inherited by Forgejo –
+          # verified against Forgejo 17.0.4 with a write:repository token) and ignores the username, so the run never
+          # asks GET /api/v1/user for a login: that endpoint needs the read:user scope, which RELEASE_TOKEN must not
+          # carry (ONC-83, HTTP 403). The token is only ever a credential, never part of a URL (git would print it).
+          AUTH=$(printf 'x-access-token:%s' "${FORGEJO_TOKEN}" | base64 | tr -d '\n')
           echo "::add-mask::${AUTH}"
           git -c user.name="Release workflow" -c user.email="release@users.noreply.home.msc.wtf" \
             commit -m "Release ${VERSION}" -- manifest.json package.json package-lock.json versions.json CHANGELOG.md
