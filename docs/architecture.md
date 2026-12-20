@@ -173,6 +173,7 @@ src/
     plannerTypes.ts, plannerContext.ts   types (SyncOp, SyncPlan, PlannerInput) and shared planning state
     planFolders.ts        PURE: collective cases from 7.4 (new, renamed, deleted, removed) (ADR 0018)
     planLocal.ts          PURE: local deletions, remote deletions, local renames, new files
+    scopePlan.ts          PURE: target pages of a scoped run and the content-only filter of its plan (ADR 0041)
     placement.ts          PURE: which page belongs to which folder (folder page, leaf, virtual folder page)
     locate.ts, treeIndex.ts   PURE: find the file of a page (`locatePage`), page tree queries
     linkIndex.ts          PURE: builds the link and attachment index of a pass (ADR 0020, 0021)
@@ -320,11 +321,11 @@ Important: `baseHash` is computed on the converted remote format. Otherwise link
 |---|---|
 | Plugin start | 2 s after `workspace.onLayoutReady`, default on |
 | Interval | default 5 min, 0 = off |
-| After changes | debounce of 10 s after the last `modify`/`create`/`rename`/`delete` of a synced note (Obsidian has no save event, [ADR 0022](adr/0022-automation-mutex-login-flow-and-throttled-saving.md)). A full run follows, not only this page |
+| After changes | debounce of 10 s after the last `modify`/`create`/`rename`/`delete` of a synced note (Obsidian has no save event, [ADR 0022](adr/0022-automation-mutex-login-flow-and-throttled-saving.md)). A window of only text edits runs for the changed pages; a `create`/`rename`/`delete` in the window requests a full run (ADR 0041) |
 | Mobile foreground | sync when the app becomes visible again (`visibilitychange`), at most every 30 s; setting `syncOnForeground` |
-| Manual | command "Sync now", ribbon icon, click on the status bar |
+| Manual | command "Sync now", ribbon icon, click on the status bar → full run; command "Sync current page" → a run for the active page only (ADR 0041) |
 
-A mutex prevents parallel runs; a trigger during a run sets a re-run flag, and one more run follows (a manual request takes precedence over an automatic one). Automatic runs are silent: no dialog, a notice only for warnings and errors, questions are deferred until the next manual run ("Some changes need your decision. Run “Sync now” to answer."). Automatic runs do not start the first sync of a vault. `AuthError` and `ApiChanged` pause automatic runs until a manual run succeeds or the settings change. Dirty keys of an unfinished or failed run are queued again.
+A mutex prevents parallel runs; a trigger during a run sets a re-run flag, and one more run follows. Concurrent requests merge: manual beats automatic, full beats scoped, and the page sets of two scoped requests are united. A scoped request during a full run becomes a full re-run (the running pass may already have taken its dirty keys), so nothing can be lost (ADR 0041). Automatic runs are silent: no dialog, a notice only for warnings and errors, questions are deferred until the next manual run ("Some changes need your decision. Run “Sync now” to answer."). Automatic runs do not start the first sync of a vault. `AuthError` and `ApiChanged` pause automatic runs until a manual run succeeds or the settings change. Dirty keys of an unfinished or failed run are queued again.
 
 ### 7.2 Phases of a run
 
@@ -337,6 +338,8 @@ A run consists of up to 3 **passes**. Follow-up steps such as "move the leaf pag
 3. **Plan** (`planner.ts`, pure): decision table 7.3 and cases 7.4 → list of operations, ordered: folders/parents before children, deletions last. Questions (deletions, new collectives) are returned as `proposals`; the run asks them (up to 3 rounds) and plans again with the answers. Unanswered questions count as "defer".
 4. **Execute**: operations sequentially; each operation updates the state immediately (crash safety, throttled writes, 6.3). An error on one page does not abort the run.
 5. **Finish**: write the state, update the status bar, report results and conflicts.
+
+**Runs for few pages** (command "Sync current page", a change window of only text edits; ADR 0041) do the same scans — the remote and local listings stay complete, so the link index, the paths, the parents and the collision checks are the same as in a full run. The plan is built in full and then filtered by the pure functions `filterScopedPlan`/`resolveDirtyPages` (`src/sync/scopePlan.ts`): only the content operations (`push`, `update`, `updateMeta`, `attachments`) of the target pages execute, everything else is dropped silently and stays for the next full run. `planSync` itself is unchanged. A structure operation or an open question for a target page escalates **before any execution**: nothing of the scoped plan runs and a full run follows (manual keeps its dialogs, automatic stays quiet). Such a run is one pass, asks no questions and skips `findRemoteChanged`/`findRemoteTrash`. The dirty queue takes only the keys of the scope (`DirtyQueue.take`); the target pages are the pages of the change window — every changed note must belong to a known page, otherwise the same run becomes a full run — or the page of the command.
 
 ### 7.3 Content decision table
 
@@ -499,8 +502,8 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Status bar (desktop) | `NC –` (not synced yet) · `NC ⟳` · `NC ✓ 12:50` · `NC ⚠︎ 2` · `NC ✕` (failed). Click opens the conflicts if there are any, otherwise syncs now |
 | Ribbon icon | "Sync with Nextcloud Collectives" (all platforms) |
 | Notices | a manual run always shows a result notice; automatic runs only for warnings and errors (`src/ui/syncNotices.ts`); the same automatic notice is not repeated |
-| Commands | Sync now · Show conflicts · Show log · Set page emoji · Rename page |
-| File and editor menu | "Set page emoji…", "Rename page…" for synced notes |
+| Commands | Sync now · Sync current page · Show conflicts · Show log · Set page emoji · Rename page |
+| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Set page emoji…", "Rename page…" for synced notes |
 | Settings tab | `getSettingDefinitions()` (rows with `render`, searchable in Obsidian ≥ 1.13) and `display()` for older versions, both from the same definitions: Connection (server URL, username, app password, sign in with the browser, test connection), Automatic sync, Behaviour (conflicts, deletions, new folders, attachments, display options), Diagnostics (log, detailed log) |
 
 ### Initial sync

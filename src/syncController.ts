@@ -11,15 +11,17 @@ import type { Translator } from './i18n';
 import { toRemote } from './mapping/frontmatter';
 import type { PageId } from './api/types';
 import type { LinkContext, LinkIndex } from './mapping/links';
+import { pathKey } from './mapping/paths';
 import type { NcSettings } from './settings/types';
 import { applyResolution, countConflicts, listConflicts, withCurrentPaths } from './sync/conflicts';
 import type { ConflictChoice, ConflictEntry, ResolutionVault } from './sync/conflicts';
 import { DirtyQueue, suppressingWriter } from './sync/dirtyQueue';
 import { supplyHeadings } from './sync/headings';
 import { createObsidianVault } from './sync/obsidianVault';
+import type { PageTarget, SyncScope } from './sync/scopePlan';
 import { SyncScheduler } from './sync/scheduler';
-import type { AutoTrigger, Timers } from './sync/scheduler';
-import type { SyncState } from './sync/state';
+import type { AutoTrigger, ChangeKind, Timers } from './sync/scheduler';
+import type { PageState, SyncState } from './sync/state';
 import type { StateStore } from './sync/stateStore';
 import { runSync } from './sync/syncRun';
 import type { SyncRunOutcome } from './sync/syncRun';
@@ -56,6 +58,52 @@ export interface SyncStatus {
 /** Who asked for a run: the user (command, ribbon, conflict resolution) or one of the automatic triggers. */
 type RunKind = 'manual' | AutoTrigger;
 
+/** What a run covers (ADR 0041): the whole vault, or only the pages of the scope. */
+export type RunBreadth = 'full' | SyncScope;
+
+/** One sync request. Concurrent requests merge: manual beats automatic, full beats scoped, scopes unite. */
+export interface RunRequest {
+	kind: RunKind;
+	breadth: RunBreadth;
+}
+
+/** The scope of an automatic change window: every dirty pathKey of the queue at run start (debounce, ADR 0041). */
+const CHANGE_WINDOW: SyncScope = { queued: true, targets: [] };
+
+/**
+ * Combines two concurrent requests (architecture §7.1, ADR 0041): manual beats automatic, full beats scoped, and two
+ * scopes are united (page sets and the change-window flag). Used for a running request and the queued re-run.
+ */
+export function mergeRunRequests(a: RunRequest, b: RunRequest): RunRequest {
+	const kind = a.kind === 'manual' || b.kind === 'manual' ? 'manual' : a.kind;
+	if (a.breadth === 'full' || b.breadth === 'full') return { kind, breadth: 'full' };
+	return {
+		kind,
+		breadth: {
+			queued: a.breadth.queued || b.breadth.queued,
+			targets: unionTargets(a.breadth.targets, b.breadth.targets),
+		},
+	};
+}
+
+/** Union of the named pages, keeping one entry per page and dirty key. */
+function unionTargets(a: readonly PageTarget[], b: readonly PageTarget[]): PageTarget[] {
+	const seen = new Set<string>();
+	const targets: PageTarget[] = [];
+	for (const target of [...a, ...b]) {
+		const id = `${String(target.pageId)}\u0000${target.key}`;
+		if (seen.has(id)) continue;
+		seen.add(id);
+		targets.push(target);
+	}
+	return targets;
+}
+
+/** True when the request covers the full vault. A scoped request next to it becomes a full run (ADR 0041). */
+function isWide(request: RunRequest | null): boolean {
+	return request !== null && request.breadth === 'full';
+}
+
 /** Browser timers; the scheduler is Obsidian-free and takes them as a parameter. */
 const windowTimers: Timers = {
 	setTimeout: (fn, ms) => window.setTimeout(fn, ms),
@@ -83,8 +131,10 @@ export class SyncController {
 	readonly dirtyQueue = new DirtyQueue();
 	/** True from a sync request until its run has finished. Requests in that time only set `rerun` (mutex, architecture §7.1). */
 	private syncRequested = false;
-	/** A trigger came in during a run: one more run follows. A manual request wins over automatic ones. */
-	private rerun: RunKind | null = null;
+	/** The request being processed (running, or waiting in the lock); requests arriving now only set `rerun`. */
+	private active: RunRequest | null = null;
+	/** A trigger came in during a run: one more request follows. Concurrent ones merge (manual beats automatic). */
+	private rerun: RunRequest | null = null;
 	/** After a login failure automatic runs stop until the user runs a sync or changes the settings (architecture §12). */
 	private paused = false;
 	/** Server versions already warned about in this session. */
@@ -93,7 +143,9 @@ export class SyncController {
 	private lastAutoNotice: string | null = null;
 	/** Keys that the running sync took from the dirty queue; they go back if the run does not finish cleanly. */
 	private takenDirty = new Set<string>();
-	private readonly scheduler = new SyncScheduler((trigger) => { void this.request(trigger); }, windowTimers);
+	private readonly scheduler = new SyncScheduler((trigger, breadth) => {
+		void this.request(trigger, breadth === 'full' ? 'full' : CHANGE_WINDOW);
+	}, windowTimers);
 	private running = false;
 	private lastRun: LastRun = null;
 	/** Pages with an open conflict (architecture §4); the status bar shows this number. */
@@ -115,28 +167,66 @@ export class SyncController {
 	}
 
 	/**
-	 * Asks for a run. A request while one is queued or running does not start a second run: it sets the re-run flag,
-	 * and one more run follows when the current one is done.
+	 * The command "Sync current page": a scoped run for the active synced note, or a localised hint without a run
+	 * (ADR 0041). A note of an open conflict points at the conflict dialog instead.
 	 */
-	private request(kind: RunKind): Promise<void> {
+	async runPageFromUi(path: string): Promise<void> {
+		const known = this.pageOf(path);
+		if (known === undefined) {
+			showSyncNotice({ lines: [this.host.t('sync.pageNotSynced')], level: 'info' });
+			return;
+		}
+		if (known.status !== 'synced') {
+			showSyncNotice({ lines: [this.host.t('sync.conflictHint')], level: 'info' });
+			return;
+		}
+		await this.request('manual', { queued: false, targets: [{ pageId: known.pageId, key: pathKey(path) }] });
+	}
+
+	/**
+	 * Asks for a run. A request while one is queued or running does not start a second run: it is merged into the
+	 * re-run request (manual beats automatic, full beats scoped, scopes unite; ADR 0041).
+	 */
+	private request(kind: RunKind, breadth: RunBreadth = 'full'): Promise<void> {
 		if (kind !== 'manual' && this.paused) return Promise.resolve();
+		let incoming: RunRequest = { kind, breadth };
 		if (this.syncRequested) {
-			if (this.rerun === null || kind === 'manual') this.rerun = kind;
+			// A scoped request next to a full run becomes a full run: the running pass may already have taken its
+			// dirty keys (ADR 0041).
+			if (incoming.breadth !== 'full' && (isWide(this.active) || isWide(this.rerun))) incoming = { ...incoming, breadth: 'full' };
+			this.queueRerun(incoming);
 			if (kind === 'manual') showSyncNotice({ lines: [this.host.t('sync.rerunQueued')], level: 'info' });
 			return Promise.resolve();
 		}
 		this.syncRequested = true;
-		return this.lock.run(() => this.runLoop(kind)).finally(() => { this.syncRequested = false; });
+		this.active = incoming;
+		return this.lock.run(() => this.runLoop(incoming)).finally(() => {
+			this.syncRequested = false;
+			this.active = null;
+		});
 	}
 
-	private async runLoop(first: RunKind): Promise<void> {
-		// A manual request that came in while this run was queued must not be lost to the flag reset below.
-		let next: RunKind | null = this.rerun === 'manual' ? 'manual' : first;
+	/** Merges a request into the pending re-run (architecture §7.1). */
+	private queueRerun(request: RunRequest): void {
+		this.rerun = this.rerun === null ? request : mergeRunRequests(this.rerun, request);
+	}
+
+	/** The pending re-run request, and the flag is cleared for the next one. */
+	private takeRerun(): RunRequest | null {
+		const request = this.rerun;
+		this.rerun = null;
+		return request;
+	}
+
+	private async runLoop(first: RunRequest): Promise<void> {
+		// A request that came in while this run was still queued merges with it (manual beats automatic).
+		const pending = this.takeRerun();
+		let next: RunRequest | null = pending === null ? first : mergeRunRequests(first, pending);
 		while (next !== null) {
-			this.rerun = null;
+			this.active = next;
 			await this.runOnce(next);
-			next = this.rerun;
-			if (next !== null && next !== 'manual' && this.paused) next = null;
+			next = this.takeRerun();
+			if (next !== null && next.kind !== 'manual' && this.paused) next = null;
 		}
 	}
 
@@ -163,7 +253,7 @@ export class SyncController {
 	}
 
 	/** A synced note was changed, created, renamed or deleted by the user. */
-	noteUserChange(): void { this.scheduler.noteChanged(); }
+	noteUserChange(kind: ChangeKind): void { this.scheduler.noteChanged(kind); }
 
 	/** The app became visible again (mobile: the user came back). */
 	noteForeground(): void { this.scheduler.noteForeground(); }
@@ -178,9 +268,9 @@ export class SyncController {
 	 * One sync run, called under the lock: shows progress and the outcome, and keeps the status and state current.
 	 * An automatic run is quiet: no progress notice, no dialogs (questions wait for a manual run), and only news is shown.
 	 */
-	private async runOnce(kind: RunKind): Promise<void> {
+	private async runOnce(request: RunRequest): Promise<void> {
 		const { app, t, log } = this.host;
-		const manual = kind === 'manual';
+		const manual = request.kind === 'manual';
 		this.running = true;
 		this.takenDirty = new Set<string>();
 		let questionsDeferred = false;
@@ -203,11 +293,13 @@ export class SyncController {
 				readPassword: () => this.host.readPassword(),
 				request: obsidianRequest,
 				vault: suppressingWriter(createObsidianVault(app), this.dirtyQueue),
-				dirty: () => {
-					const drained = this.dirtyQueue.drain();
-					for (const key of drained) this.takenDirty.add(key);
-					return drained;
+				// Without `keys` the run takes the whole queue, with `keys` only the keys of its scope (ADR 0041).
+				dirty: (keys) => {
+					const taken = keys === undefined ? this.dirtyQueue.drain() : this.dirtyQueue.take(keys);
+					for (const key of taken) this.takenDirty.add(key);
+					return taken;
 				},
+				scope: request.breadth === 'full' ? undefined : request.breadth,
 				stateStore: this.host.stateStore(),
 				t,
 				log,
@@ -226,6 +318,10 @@ export class SyncController {
 			hideProgress();
 			this.recordOutcome(outcome);
 			if (outcome.kind === 'done' && outcome.result.failed === 0) this.paused = false;
+			if (outcome.kind === 'escalated') {
+				// Nothing of the scoped plan ran (ADR 0041); the full run takes over. Manual keeps its dialogs.
+				this.queueRerun({ kind: request.kind, breadth: 'full' });
+			}
 			if (outcome.kind !== 'done' || outcome.result.failed > 0) this.dirtyQueue.requeue(this.takenDirty);
 			const notice = describeSyncOutcome(outcome, t);
 			if (manual) {
@@ -293,9 +389,9 @@ export class SyncController {
 		this.showAutoNotice(describeSyncError(err, this.host.t));
 	}
 
-	/** Last run after a run. A cancelled run changes nothing (architecture §7.2). The conflict count comes from the state. */
+	/** Last run after a run. A cancelled or escalated run changes nothing (architecture §7.2). The conflict count comes from the state. */
 	private recordOutcome(outcome: SyncRunOutcome): void {
-		if (outcome.kind === 'cancelled') return;
+		if (outcome.kind === 'cancelled' || outcome.kind === 'escalated') return;
 		if (outcome.kind === 'done') {
 			this.lastRun = { kind: 'success', at: Date.now() };
 			return;
@@ -378,7 +474,7 @@ export class SyncController {
 	/** Under the lock: loads the state, applies the choice, saves the state and updates the conflict count. */
 	private async applyChoice(entry: ConflictEntry, choice: ConflictChoice): Promise<boolean> {
 		// Hashes of notes with links need the page index of a sync pass: without one (just started), a sync comes first.
-		if (this.lastLinks === null) await this.runOnce('manual');
+		if (this.lastLinks === null) await this.runOnce({ kind: 'manual', breadth: 'full' });
 		if (this.lastLinks === null) throw new Error('page index unavailable');
 		const store = this.host.stateStore();
 		const state = await store.load();
@@ -431,6 +527,20 @@ export class SyncController {
 			this.host.log.warn('WebDAV for the headings of link targets is unavailable', errorLogFields(err));
 			return undefined;
 		}
+	}
+
+	/**
+	 * The state page of a note for the "Sync current page" command: by its nc_page_id, or by its path where the file
+	 * is not linked (a collision keeps the user's file at the occupied path).
+	 */
+	private pageOf(path: string): PageState | undefined {
+		const pages = this.lastState?.pages;
+		if (pages === undefined) return undefined;
+		const vault = createObsidianVault(this.host.app);
+		const pageId = vault.cachedPageId(path);
+		const linked = pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
+		if (linked !== undefined) return linked;
+		return Object.values(pages).find((page) => pathKey(page.localPath) === pathKey(path));
 	}
 
 	private linkContext(pageId: PageId): LinkContext | undefined {

@@ -83,9 +83,11 @@ export function emptyResult(): SyncResult {
 }
 
 export type SyncRunOutcome =
-	/** pages: pages linked to the vault after the run (state size), so an idle run can still report them. */
+	/** pages: pages the run was about — linked pages after a full run, target pages of a scoped run (ADR 0041). */
 	| { kind: 'done'; result: SyncResult; skips: Skip[]; openConflicts: number; pages: number }
 	| { kind: 'cancelled' }
 	| { kind: 'serverMismatch'; stateServer: string }
 	/** The state belongs to another Nextcloud account on the same server. Nothing was changed. */
-	| { kind: 'accountMismatch'; stateUser: string; stateServer: string };
+	| { kind: 'accountMismatch'; stateUser: string; stateServer: string }
+	/** A scoped run found that a target page needs a structure operation or has an open question: nothing ran, a full run follows (ADR 0041). */
+	| { kind: 'escalated'; reason: 'structureOp' | 'proposal'; pageId: PageId | null; operation: string };

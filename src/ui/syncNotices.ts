@@ -77,6 +77,7 @@ export function describeSyncOutcome(outcome: SyncRunOutcome, t: Translator): Syn
 		case 'cancelled': return { lines: [t('sync.cancelled')], level: 'info' };
 		case 'serverMismatch': return { lines: [t('sync.serverMismatch', { server: outcome.stateServer })], level: 'error' };
 		case 'accountMismatch': return { lines: [t('sync.accountMismatch', { user: outcome.stateUser })], level: 'error' };
+		case 'escalated': return { lines: [t('sync.escalated')], level: 'info' };
 	}
 }
 

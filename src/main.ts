@@ -64,6 +64,15 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		this.sync = sync;
 		this.addSettingTab(new NcSettingTab(this.app, this));
 		this.addCommand({ id: 'sync-now', name: this.t('command.syncNow'), callback: () => { void sync.runFromUi(); } });
+		this.addCommand({
+			id: 'sync-current-page',
+			name: this.t('command.syncCurrentPage'),
+			callback: () => {
+				const file = this.app.workspace.getActiveFile();
+				if (file === null) new Notice(this.t('sync.noNote'));
+				else void sync.runPageFromUi(file.path);
+			},
+		});
 		this.addCommand({ id: 'show-log', name: this.t('command.showLog'), callback: () => { this.showLog(); } });
 		this.addCommand({ id: 'show-conflicts', name: this.t('command.showConflicts'), callback: () => { sync.showConflicts(); } });
 		this.addCommand({
@@ -243,10 +252,11 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		return note !== null && isSyncedPath(note.path, vault.configDir) ? note : null;
 	}
 
-	/** Context menu entries for pages: set the emoji, rename (note and folder of a page with sub-pages together). */
+	/** Context menu entries for pages: sync this page, set the emoji, rename (note and folder of a page with sub-pages together). */
 	private addPageMenu(menu: Menu, target: TAbstractFile): void {
 		const note = this.pageNote(target);
 		if (note === null) return;
+		menu.addItem((item) => item.setTitle(this.t('command.syncCurrentPage')).setIcon('refresh-cw').onClick(() => { void this.sync?.runPageFromUi(note.path); }));
 		menu.addItem((item) => item.setTitle(this.t('menu.setEmoji')).setIcon('smile-plus').onClick(() => { void this.setPageEmoji(note); }));
 		if (!isLandingNote(note.path)) {
 			menu.addItem((item) => item.setTitle(this.t('menu.renamePage')).setIcon('pencil').onClick(() => { void this.renamePage(note); }));
@@ -372,19 +382,20 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		const { vault } = this.app;
 		const queue = sync.dirtyQueue;
 		const synced = (path: string): boolean => isSyncedPath(path, vault.configDir);
+		// A text edit may stay a scoped run; create, rename and delete need the full vault (ADR 0041).
 		this.registerEvent(vault.on('modify', (file) => {
-			if (queue.noteModified(file.path) && synced(file.path)) sync.noteUserChange();
+			if (queue.noteModified(file.path) && synced(file.path)) sync.noteUserChange('modify');
 		}));
 		this.registerEvent(vault.on('create', (file) => {
-			if (file instanceof TFile && queue.isUserWrite(file.path) && synced(file.path)) sync.noteUserChange();
+			if (file instanceof TFile && queue.isUserWrite(file.path) && synced(file.path)) sync.noteUserChange('structure');
 		}));
 		this.registerEvent(vault.on('rename', (file, oldPath) => {
 			queue.noteRenamed(oldPath, file.path);
-			if (file instanceof TFile && queue.isUserWrite(file.path) && (synced(file.path) || synced(oldPath))) sync.noteUserChange();
+			if (file instanceof TFile && queue.isUserWrite(file.path) && (synced(file.path) || synced(oldPath))) sync.noteUserChange('structure');
 		}));
 		this.registerEvent(vault.on('delete', (file) => {
 			queue.noteDeleted(file.path);
-			if (file instanceof TFile && queue.isUserWrite(file.path) && synced(file.path)) sync.noteUserChange();
+			if (file instanceof TFile && queue.isUserWrite(file.path) && synced(file.path)) sync.noteUserChange('structure');
 		}));
 	}
 
