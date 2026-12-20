@@ -43,3 +43,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0037](0037-release-on-every-push-to-main.md) | The release workflow runs on every push to `main`; published versions skip on a push, partial ones fail | accepted, version source and bump decision superseded by 0039 |
 | [0038](0038-recover-lost-post-response-by-title-parent-and-empty-remote.md) | A lost `POST /pages` response is recognised by title, parent and empty remote and linked to the note | accepted |
 | [0039](0039-release-version-from-pr-labels.md) | The version comes from the PR labels; the release workflow pushes the version commit | accepted |
+| [0040](0040-runs-of-the-integration-workflow-one-at-a-time.md) | The runs of the integration workflow execute one at a time in one concurrency group | accepted |
