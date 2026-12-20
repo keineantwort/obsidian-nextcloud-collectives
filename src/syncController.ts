@@ -58,7 +58,7 @@ export interface SyncStatus {
 /** Who asked for a run: the user (command, ribbon, conflict resolution) or one of the automatic triggers. */
 type RunKind = 'manual' | AutoTrigger;
 
-/** What a run covers (ADR 0040): the whole vault, or only the pages of the scope. */
+/** What a run covers (ADR 0041): the whole vault, or only the pages of the scope. */
 export type RunBreadth = 'full' | SyncScope;
 
 /** One sync request. Concurrent requests merge: manual beats automatic, full beats scoped, scopes unite. */
@@ -67,11 +67,11 @@ export interface RunRequest {
 	breadth: RunBreadth;
 }
 
-/** The scope of an automatic change window: every dirty pathKey of the queue at run start (debounce, ADR 0040). */
+/** The scope of an automatic change window: every dirty pathKey of the queue at run start (debounce, ADR 0041). */
 const CHANGE_WINDOW: SyncScope = { queued: true, targets: [] };
 
 /**
- * Combines two concurrent requests (architecture §7.1, ADR 0040): manual beats automatic, full beats scoped, and two
+ * Combines two concurrent requests (architecture §7.1, ADR 0041): manual beats automatic, full beats scoped, and two
  * scopes are united (page sets and the change-window flag). Used for a running request and the queued re-run.
  */
 export function mergeRunRequests(a: RunRequest, b: RunRequest): RunRequest {
@@ -99,7 +99,7 @@ function unionTargets(a: readonly PageTarget[], b: readonly PageTarget[]): PageT
 	return targets;
 }
 
-/** True when the request covers the full vault. A scoped request next to it becomes a full run (ADR 0040). */
+/** True when the request covers the full vault. A scoped request next to it becomes a full run (ADR 0041). */
 function isWide(request: RunRequest | null): boolean {
 	return request !== null && request.breadth === 'full';
 }
@@ -168,7 +168,7 @@ export class SyncController {
 
 	/**
 	 * The command "Sync current page": a scoped run for the active synced note, or a localised hint without a run
-	 * (ADR 0040). A note of an open conflict points at the conflict dialog instead.
+	 * (ADR 0041). A note of an open conflict points at the conflict dialog instead.
 	 */
 	async runPageFromUi(path: string): Promise<void> {
 		const known = this.pageOf(path);
@@ -185,14 +185,14 @@ export class SyncController {
 
 	/**
 	 * Asks for a run. A request while one is queued or running does not start a second run: it is merged into the
-	 * re-run request (manual beats automatic, full beats scoped, scopes unite; ADR 0040).
+	 * re-run request (manual beats automatic, full beats scoped, scopes unite; ADR 0041).
 	 */
 	private request(kind: RunKind, breadth: RunBreadth = 'full'): Promise<void> {
 		if (kind !== 'manual' && this.paused) return Promise.resolve();
 		let incoming: RunRequest = { kind, breadth };
 		if (this.syncRequested) {
 			// A scoped request next to a full run becomes a full run: the running pass may already have taken its
-			// dirty keys (ADR 0040).
+			// dirty keys (ADR 0041).
 			if (incoming.breadth !== 'full' && (isWide(this.active) || isWide(this.rerun))) incoming = { ...incoming, breadth: 'full' };
 			this.queueRerun(incoming);
 			if (kind === 'manual') showSyncNotice({ lines: [this.host.t('sync.rerunQueued')], level: 'info' });
@@ -293,7 +293,7 @@ export class SyncController {
 				readPassword: () => this.host.readPassword(),
 				request: obsidianRequest,
 				vault: suppressingWriter(createObsidianVault(app), this.dirtyQueue),
-				// Without `keys` the run takes the whole queue, with `keys` only the keys of its scope (ADR 0040).
+				// Without `keys` the run takes the whole queue, with `keys` only the keys of its scope (ADR 0041).
 				dirty: (keys) => {
 					const taken = keys === undefined ? this.dirtyQueue.drain() : this.dirtyQueue.take(keys);
 					for (const key of taken) this.takenDirty.add(key);
@@ -319,7 +319,7 @@ export class SyncController {
 			this.recordOutcome(outcome);
 			if (outcome.kind === 'done' && outcome.result.failed === 0) this.paused = false;
 			if (outcome.kind === 'escalated') {
-				// Nothing of the scoped plan ran (ADR 0040); the full run takes over. Manual keeps its dialogs.
+				// Nothing of the scoped plan ran (ADR 0041); the full run takes over. Manual keeps its dialogs.
 				this.queueRerun({ kind: request.kind, breadth: 'full' });
 			}
 			if (outcome.kind !== 'done' || outcome.result.failed > 0) this.dirtyQueue.requeue(this.takenDirty);

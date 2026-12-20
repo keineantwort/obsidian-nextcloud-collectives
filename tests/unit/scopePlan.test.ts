@@ -1,4 +1,4 @@
-// ONC-34: the pure scope filter and the target resolution of scoped runs (ADR 0040).
+// ONC-34: the pure scope filter and the target resolution of scoped runs (ADR 0041).
 import { describe, expect, it } from 'vitest';
 import { asCollectiveId, asPageId } from '../../src/api/types';
 import type { PageId, PageInfo } from '../../src/api/types';

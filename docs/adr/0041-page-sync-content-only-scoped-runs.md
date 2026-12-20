@@ -1,4 +1,4 @@
-# 0040 – Page sync: content-only scoped runs with full context
+# 0041 – Page sync: content-only scoped runs with full context
 
 - Status: proposed
 - Date: 2026-12-16

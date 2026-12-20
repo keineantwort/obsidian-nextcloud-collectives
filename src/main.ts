@@ -382,7 +382,7 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		const { vault } = this.app;
 		const queue = sync.dirtyQueue;
 		const synced = (path: string): boolean => isSyncedPath(path, vault.configDir);
-		// A text edit may stay a scoped run; create, rename and delete need the full vault (ADR 0040).
+		// A text edit may stay a scoped run; create, rename and delete need the full vault (ADR 0041).
 		this.registerEvent(vault.on('modify', (file) => {
 			if (queue.noteModified(file.path) && synced(file.path)) sync.noteUserChange('modify');
 		}));

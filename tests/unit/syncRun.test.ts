@@ -911,10 +911,10 @@ describe('runSync: version check and debug log', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ONC-34: scoped runs for few pages (ADR 0040).
+// ONC-34: scoped runs for few pages (ADR 0041).
 // ---------------------------------------------------------------------------
 
-describe('runSync: scoped runs for few pages (ADR 0040)', () => {
+describe('runSync: scoped runs for few pages (ADR 0041)', () => {
 	/** A dirty queue of the given files, as the controller hands it to the run (drain without keys, take with keys). */
 	function dirtyOf(...paths: string[]): { queue: DirtyQueue; dirty: (keys?: Iterable<string>) => Set<string>; taken: string[][] } {
 		const queue = new DirtyQueue();

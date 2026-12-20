@@ -1,4 +1,4 @@
-// Scope of content-only runs for few pages (architecture §7.2, ADR 0040): pure target resolution and a pure filter on
+// Scope of content-only runs for few pages (architecture §7.2, ADR 0041): pure target resolution and a pure filter on
 // the full plan. planSync stays unchanged; a scoped run plans fully and then keeps only what its target pages need.
 import type { PageId } from '../api/types';
 import { pathKey } from '../mapping/paths';
@@ -16,7 +16,7 @@ export interface PageTarget {
 	key: string;
 }
 
-/** Scope of a run for few pages only (ADR 0040): the pages named here and/or every page the change window dirtied. */
+/** Scope of a run for few pages only (ADR 0041): the pages named here and/or every page the change window dirtied. */
 export interface SyncScope {
 	/** Take every dirty pathKey as one batch and resolve each to a known page; one unresolvable note makes the run a full run. */
 	queued: boolean;
@@ -26,7 +26,7 @@ export interface SyncScope {
 
 export type ScopedPlan =
 	| { kind: 'ok'; plan: SyncPlan }
-	/** Nothing of this plan may run; the caller queues a full run instead (escalation, ADR 0040). */
+	/** Nothing of this plan may run; the caller queues a full run instead (escalation, ADR 0041). */
 	| { kind: 'escalate'; reason: 'structureOp' | 'proposal'; pageId: PageId | null; operation: SyncOp['kind'] | 'deletePage' };
 
 /**
