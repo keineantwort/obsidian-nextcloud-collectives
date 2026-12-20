@@ -1,6 +1,6 @@
 {
   "name": "nextcloud-collectives",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Obsidian plugin that syncs Nextcloud Collectives bidirectionally with a vault.",
   "main": "main.js",
   "type": "module",
