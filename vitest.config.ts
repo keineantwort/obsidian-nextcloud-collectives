@@ -6,5 +6,18 @@ export default defineConfig({
 		// Exact-match regex: a plain string key did not take effect for this bare specifier.
 		alias: [{ find: /^obsidian$/, replacement: fileURLToPath(new URL('./tests/stubs/obsidian.ts', import.meta.url)) }],
 	},
-	test: { include: ['tests/unit/**/*.test.ts'], environment: 'node', setupFiles: ['tests/setup/domParser.ts'] },
+	test: {
+		include: ['tests/unit/**/*.test.ts'],
+		environment: 'node',
+		setupFiles: ['tests/setup/domParser.ts'],
+		coverage: {
+			provider: 'v8',
+			include: ['src/**'],
+			thresholds: {
+				'src/sync/{plan*,scopePlan,decide,placement,locate,treeIndex}.ts': { lines: 90 },
+				'src/mapping/**': { lines: 90 },
+				'src/api/{http,errorDetail}.ts': { lines: 90 },
+			},
+		},
+	},
 });
