@@ -158,7 +158,8 @@ jobs:
           # The push authenticates with the RELEASE_TOKEN under a fixed identity: Forgejo reads the password side of
           # a basic credential as the access token and ignores the username (tokenFromAuthorizationBasic in
           # services/auth/method/util.go, reached first on Git routes through buildGitAuthGroup in
-          # routers/web/web.go – official Forgejo v17.0.4 source, GitHub's OAuth Git-over-HTTPS behaviour), so the
+          # routers/web/web.go – official source of the running version 17.0.1, identical in v17.0.4; GitHub's OAuth
+          # Git-over-HTTPS behaviour), so the
           # run never asks GET /api/v1/user for a login: that endpoint needs the read:user scope, which RELEASE_TOKEN
           # must not carry (ONC-83, HTTP 403). The token is only ever a credential, never part of a URL (git would
           # print it).
