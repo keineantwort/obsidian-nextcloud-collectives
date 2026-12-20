@@ -424,7 +424,7 @@ describe('SyncController: Nextcloud version check', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ONC-34: scoped runs and the "Sync current page" command (ADR 0040).
+// ONC-34: scoped runs and the "Sync current page" command (ADR 0041).
 // ---------------------------------------------------------------------------
 
 const { mergeRunRequests } = await import('../../src/syncController');
@@ -482,7 +482,7 @@ describe('SyncController: mergeRunRequests', () => {
 	});
 });
 
-describe('SyncController: scoped runs (ADR 0040)', () => {
+describe('SyncController: scoped runs (ADR 0041)', () => {
 	it('scopes an automatic run to the changed pages of the change window', async () => {
 		runSyncMock.mockResolvedValue(done());
 		const { controller } = setup();
