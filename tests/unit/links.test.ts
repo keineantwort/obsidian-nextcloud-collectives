@@ -96,6 +96,26 @@ describe('linksToLocal', () => {
 		expect(linksToLocal(text, from(101))).toBe(text);
 	});
 
+	it('leaves a Collectives URL alone whose page or collective id is unknown', () => {
+		const text = '[x](/apps/collectives/Handbuch-1/Unbekannt-999)\n[x](/apps/collectives/Handbuch-77)';
+		expect(linksToLocal(text, from(101))).toBe(text);
+	});
+
+	it('leaves a link with an invalid percent escape alone instead of throwing', () => {
+		const text = '[Rabatt](100%.md)';
+		expect(linksToLocal(text, from(101))).toBe(text);
+	});
+
+	it('converts a link after an unmatched backtick run', () => {
+		const text = 'don`t miss [Urlaub](Prozesse/Urlaub.md?fileId=100)';
+		expect(linksToLocal(text, from(101))).toBe('don`t miss [[Handbuch/Prozesse/Urlaub]]');
+	});
+
+	it('leaves a link inside a code span alone when a shorter backtick run lies between the delimiters', () => {
+		const text = '``siehe `code` [Urlaub](Prozesse/Urlaub.md?fileId=100)``';
+		expect(linksToLocal(text, from(101))).toBe(text);
+	});
+
 	it('does nothing without a context', () => {
 		expect(linksToLocal('[Urlaub](Prozesse/Urlaub.md?fileId=100)', undefined)).toBe('[Urlaub](Prozesse/Urlaub.md?fileId=100)');
 	});
@@ -139,6 +159,10 @@ describe('linksToRemote', () => {
 	it('does not touch the frontmatter', () => {
 		const text = '---\nverwandt: "[[Urlaub]]"\n---\n[[Urlaub]]';
 		expect(linksToRemote(text, from(101))).toBe('---\nverwandt: "[[Urlaub]]"\n---\n[Urlaub](Prozesse/Urlaub.md?fileId=100)');
+	});
+
+	it('leaves a Markdown link to a note outside the sync area alone', () => {
+		expect(linksToRemote('[Tagebuch](Tagebuch.md)', from(101))).toBe('[Tagebuch](Tagebuch.md)');
 	});
 
 	it('does not resolve an ambiguous short name', () => {

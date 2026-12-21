@@ -342,6 +342,26 @@ describe('ONC-36: lost POST response and following sync', () => {
 		expect(opsOf(plan, 'create').map((op) => op.path)).toContain('Coll/Recovered.md');
 	});
 
+	it('does not link a user file at the suffixed target of a second same-title page: its name differs from the page title', () => {
+		const known = page(10, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(1) });
+		const candidate = page(11, { title: 'Recovered', fileName: 'Recovered (2).md', parentId: asPageId(1) });
+		const input = inputFor({
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), known, candidate])]),
+			state: syncState({
+				collectives: [{ collectiveId: asCollectiveId(1), name: 'Coll', localFolder: 'Coll' }],
+				pages: [pageState(startPage(), 1, 'Coll/Coll.md'), pageState(known, 1, 'Coll/Recovered.md')],
+				tags: { '1': [] },
+			}),
+			files: [localFile('Coll/Coll.md', 1), localFile('Coll/Recovered.md', 10), localFile('Coll/Recovered (2).md', null)],
+		});
+
+		const plan = planSync(input);
+
+		expect(opsOf(plan, 'recover')).toEqual([]);
+		expect(opsOf(plan, 'createConflict').map((op) => op.page.id)).toEqual([asPageId(11)]);
+		expect(opsOf(plan, 'createConflict').map((op) => op.path)).toEqual(['Coll/Recovered (2).md']);
+	});
+
 	it('leaves an unknown page with an unreachable parent to the old path: the note becomes a new page', () => {
 		const orphanPage = page(11, { title: 'Recovered', fileName: 'Recovered.md', parentId: asPageId(99) });
 		const input = inputFor({

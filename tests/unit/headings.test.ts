@@ -81,6 +81,18 @@ describe('supplyHeadings', () => {
 		expect(linksToRemote('[[Coll/Ziel#Antrag stellen]]\n', links)).toBe('[Ziel](Ziel.md?fileId=11#h-antrag-stellen)\n');
 	});
 
+	it('takes the headings of a Markdown link target with an anchor from its note', async () => {
+		const { vault, index, deps } = harness();
+		vault.seed('Coll/Ziel.md', '# Ziel\n\n## Antrag stellen\n');
+		const links = { index, sourceId: QUelle.id };
+
+		await supplyHeadings('Siehe [Ziel](Coll/Ziel.md#Antrag%20stellen).\n', 'local', links, deps);
+
+		expect(linksToRemote('Siehe [Ziel](Coll/Ziel.md#Antrag%20stellen).\n', links)).toBe(
+			'Siehe [Ziel](Ziel.md?fileId=11#h-antrag-stellen).\n',
+		);
+	});
+
 	it('keeps the anchors of a target whose text cannot be read', async () => {
 		const { index, deps } = harness();
 		const links = { index, sourceId: QUelle.id };

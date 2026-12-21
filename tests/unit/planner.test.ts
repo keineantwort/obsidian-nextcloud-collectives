@@ -382,6 +382,15 @@ describe('planSync: collectives', () => {
 		});
 		expect(opsOf(plan, 'saveTags')).toEqual([]);
 	});
+	it('does not save tags when the cache holds the same tags in a different order', () => {
+		const state = baseState();
+		state.tags = { '1': [{ id: asTagId(5), name: 'Ferien', color: '#00ff00' }, { id: asTagId(3), name: 'Projekt', color: '#ff0000' }] };
+		const plan = planFor({
+			state,
+			remote: remote([remoteCollective(1, 'Coll', [startPage(), seitePage()], [tag(3, 'Projekt', 1, '#ff0000'), tag(5, 'Ferien', 1, '#00ff00')])]),
+		});
+		expect(opsOf(plan, 'saveTags')).toEqual([]);
+	});
 });
 
 describe('planSync: order of operations', () => {
