@@ -13,6 +13,9 @@ export default defineConfig({
 		coverage: {
 			provider: 'v8',
 			include: ['src/**'],
+			// 'json-summary' writes coverage/coverage-summary.json: the exact per-file line counters that the
+			// coverage gate compares (docs/architecture.md §13); the rest are the default reporters of vitest.
+			reporter: ['text', 'html', 'clover', 'json', 'json-summary'],
 			thresholds: {
 				'src/sync/{plan*,scopePlan,decide,placement,locate,treeIndex}.ts': { lines: 90 },
 				'src/mapping/**': { lines: 90 },
