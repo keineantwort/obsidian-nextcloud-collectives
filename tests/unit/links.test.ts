@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { asCollectiveId, asPageId } from '../../src/api/types';
 import { canonicalRemote, toLocal, toRemote } from '../../src/mapping/frontmatter';
-import { LinkIndex, linksToLocal, linksToRemote } from '../../src/mapping/links';
+import { collectivesWebUrl, LinkIndex, linksToLocal, linksToRemote } from '../../src/mapping/links';
 import type { LinkContext, LinkTarget } from '../../src/mapping/links';
+import { ConfigError } from '../../src/util/errors';
 
 function target(id: number, over: Partial<LinkTarget> & Pick<LinkTarget, 'title' | 'remotePath' | 'localPath'>): LinkTarget {
 	return { pageId: asPageId(id), collectiveId: asCollectiveId(1), collectiveSlug: 'Handbuch', slug: over.title.replace(/ /g, '-'), landing: false, ...over };
@@ -227,5 +228,33 @@ describe('server under a sub-path', () => {
 	it('ignores root-relative links outside the sub-path', () => {
 		const text = '[Server](/apps/collectives/Team%20Wiki-2/Server-201)';
 		expect(linksToLocal(text, ctx)).toBe(text);
+	});
+});
+
+describe('collectivesWebUrl (ONC-88)', () => {
+	it('builds the browser URL from the current slugs of the collective and the page', () => {
+		expect(collectivesWebUrl('https://cloud.example.com', { slug: 'handbuch', id: asCollectiveId(7) }, { slug: 'urlaub', id: asPageId(701) }))
+			.toBe('https://cloud.example.com/index.php/apps/collectives/handbuch-7/urlaub-701');
+	});
+
+	it('keeps the server sub-path exactly once, with and without a trailing slash', () => {
+		expect(collectivesWebUrl('https://cloud.example.com/nextcloud', { slug: 'handbuch', id: asCollectiveId(7) }))
+			.toBe('https://cloud.example.com/nextcloud/index.php/apps/collectives/handbuch-7');
+		expect(collectivesWebUrl('https://cloud.example.com/nextcloud/', { slug: 'handbuch', id: asCollectiveId(7) }))
+			.toBe('https://cloud.example.com/nextcloud/index.php/apps/collectives/handbuch-7');
+	});
+
+	it('ends at the collective segment for the landing page', () => {
+		expect(collectivesWebUrl('https://cloud.example.com', { slug: 'handbuch', id: asCollectiveId(7) }))
+			.toBe('https://cloud.example.com/index.php/apps/collectives/handbuch-7');
+	});
+
+	it('percent-encodes special characters per segment', () => {
+		expect(collectivesWebUrl('https://cloud.example.com', { slug: 'Team Wiki', id: asCollectiveId(2) }, { slug: 'Reisen & Spesen (neu)!', id: asPageId(102) }))
+			.toBe('https://cloud.example.com/index.php/apps/collectives/Team%20Wiki-2/Reisen%20%26%20Spesen%20%28neu%29%21-102');
+	});
+
+	it('throws a configuration error for a server URL without an origin', () => {
+		expect(() => collectivesWebUrl('cloud.example.com', { slug: 'handbuch', id: asCollectiveId(7) })).toThrow(ConfigError);
 	});
 });
