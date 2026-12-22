@@ -198,6 +198,17 @@ describe('the exception of martin: correct author, commit and group', () => {
 		expect(buildComment(result)).toContain('Exception #42 accepted for group planner');
 	});
 
+	it('refuses an exception whose maximum regression is not a positive number of percentage points', () => {
+		// 1e999 parses as Infinity: without this check a single comment would allow every regression.
+		const infinite = { ...exception(), body: exception().body.replace('max-regression: 1.5', 'max-regression: 1e999') };
+		const result = verdict({
+			current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }),
+			comments: [infinite],
+		});
+		expect(result.ok).toBe(false);
+		expect(result.exceptions.rejected[0].reason).toBe('max-regression is not a positive number of percentage points');
+	});
+
 	it('refuses an exception whose maximum regression is too small', () => {
 		const small = { ...exception(), body: exception().body.replace('max-regression: 1.5', 'max-regression: 0.1') };
 		const blocked = verdict({
@@ -246,6 +257,16 @@ describe('the exception of martin: correct author, commit and group', () => {
 		expect(otherPr.exceptions.rejected[0].reason).toContain('granted for pull request #99');
 	});
 
+	it('refuses an exception that was granted for another group', () => {
+		// The exception of one group must not cover the regression of another group.
+		const result = verdict({
+			current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }),
+			comments: [exception({ group: 'mapping' })],
+		});
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('exceeds 0.5 pp without an exception from martin');
+	});
+
 	it('refuses incomplete or unusable exception comments', () => {
 		expect(parseExceptionComments([exception({ omit: 'reason' })])).toMatchObject({
 			accepted: [],
@@ -281,6 +302,13 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		expect(verdict({ pr: Number.NaN }).ok).toBe(false);
 	});
 
+	it('blocks a run whose pull request base is not a full commit id', () => {
+		const short = 'b'.repeat(39);
+		const result = verdict({ baseSha: short });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain(`base "${short}" is not a full commit id`);
+	});
+
 	it('blocks when the report lacks a group file or names a file outside the tree', () => {
 		const complete = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
 		const plannerFiles = treeGroupFiles('.', GROUPS[0]);
@@ -293,6 +321,18 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		const stray = verdict({ current: { ...complete, 'src/sync/planGone.ts': { lines: { covered: 1, total: 1 } } } });
 		expect(stray.ok).toBe(false);
 		expect(stray.problems.join('\n')).toContain('not in the tree');
+	});
+
+	it('blocks a group file that the report names without line counters', () => {
+		// A summary entry without counters is not a measurement: without this check the file would silently
+		// drop out of the group totals and the percentages would be computed over a shortened group.
+		const broken = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
+		const rest = treeGroupFiles('.', GROUPS[0]).slice(1);
+		expect(rest.length, 'the planner group needs a second file for this test').toBeGreaterThan(0);
+		broken[rest[rest.length - 1]] = {};
+		const result = verdict({ current: broken });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('merge state report has 1 file(s) without line counters');
 	});
 
 	it('blocks a group without lines', () => {
@@ -319,6 +359,16 @@ describe('the comment is the protocol', () => {
 		const comment = buildComment(verdict({ current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }) }));
 		expect(comment).toContain('**Verdict: BLOCKED**');
 		expect(comment).toContain('Blocks:');
+	});
+
+	it('names every rejected exception with its reason', () => {
+		// A rejected exception (foreign author, edited, stale) must explain itself in the comment: the
+		// rejection reason appears nowhere else, but the comment is the protocol of the gate.
+		const comment = buildComment(verdict({
+			current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }),
+			comments: [exception({ author: 'agent-farnsworth' })],
+		}));
+		expect(comment).toContain('Exception #42 not accepted: author "agent-farnsworth" is not martin');
 	});
 });
 
