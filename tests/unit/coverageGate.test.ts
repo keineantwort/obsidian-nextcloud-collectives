@@ -147,6 +147,12 @@ describe('the regression rule: exact counters, 0.5 pp unrounded', () => {
 		const blocked = verdict({ current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }) });
 		expect(blocked.ok).toBe(false);
 		expect(blocked.problems.join('\n')).toContain('exceeds 0.5 pp');
+		// Exactly 0.5 pp on 1 000 lines (98.5 % -> 98.0 %) passes unrounded; 0.6 pp blocks.
+		const same = { mapping: [601, 604], http: [93, 93] };
+		expect(verdict({ base: summary({ planner: [985, 1000], ...same }), current: summary({ planner: [980, 1000], ...same }) }).ok).toBe(true);
+		const justAbove = verdict({ base: summary({ planner: [985, 1000], ...same }), current: summary({ planner: [979, 1000], ...same }) });
+		expect(justAbove.ok).toBe(false);
+		expect(justAbove.problems.join('\n')).toContain('exceeds 0.5 pp');
 	});
 
 	it('has no tolerance in the small HTTP group: one line of 93 blocks', () => {
