@@ -1,0 +1,2 @@
+Landing page of the test collective of the PR preview (ONC-89). It comes from `tests/acceptance/onc-89/collective/Readme.md`.
+This page was created on the server by the preview deployment. The test creates the sub-page "Atelier" below it.
