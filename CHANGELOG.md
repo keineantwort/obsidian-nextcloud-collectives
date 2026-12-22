@@ -7,6 +7,7 @@ The changes that matter to users, newest first. The section of a version becomes
 ### Added
 
 - The command "Sync current page" syncs just the note you are working on. You find it in the command palette and in the file and editor context menus of the note. A note that is not linked to a page yet points to "Sync now", an open conflict points to "Show conflicts".
+- The command "Create sub-page" (command palette, file and editor context menus of a page) adds an empty note below the page and opens it. The next sync creates the sub-page in Collectives below that parent. The dialog refuses an empty title, the name of the folder note of the page, and names where a note or folder is already there.
 
 ### Changed
 

@@ -6,6 +6,7 @@ import { createTranslator } from '../../src/i18n';
 import { emptyState, type PageState, type SyncState } from '../../src/sync/state';
 import { emptyResult } from '../../src/sync/types';
 import type { SyncNoticeSpec } from '../../src/ui/syncNotices';
+import { shownNotices } from '../stubs/obsidian';
 
 const shown = vi.hoisted(() => ({ notices: [] as unknown[] }));
 const runs = vi.hoisted(() => ({ scopes: [] as unknown[] }));
@@ -122,14 +123,21 @@ function stateWithPage(pageId: number, localPath: string): SyncState {
 type FileMenuHandler = (menu: FakeMenu, target: TAbstractFile) => void;
 type EditorMenuHandler = (menu: FakeMenu, editor: unknown, info: { file?: TFile | null }) => void;
 
+interface Command {
+	id: string;
+	callback: () => void;
+}
+
 interface Harness {
 	fileMenu: FileMenuHandler;
 	editorMenu: EditorMenuHandler;
+	commands: Command[];
 }
 
-/** Loads the plugin for real and keeps the handlers it registers for the two context menus. */
+/** Loads the plugin for real and keeps the handlers it registers for the two context menus and its commands. */
 async function setup(files: Record<string, TFile>, active: TFile | null, state: SyncState | null = null): Promise<Harness> {
 	const handlers: { file: FileMenuHandler | null; editor: EditorMenuHandler | null } = { file: null, editor: null };
+	const commands: Command[] = [];
 	const app = {
 		vault: {
 			configDir: '.obsidian',
@@ -155,6 +163,7 @@ async function setup(files: Record<string, TFile>, active: TFile | null, state: 
 	});
 	vi.stubGlobal('window', globalThis);
 	const plugin = new NextcloudCollectivesPlugin(app as unknown as App, {} as PluginManifest);
+	(plugin as unknown as { addCommand(command: Command): void }).addCommand = (command) => { commands.push(command); };
 	plugin.registerDomEvent = () => undefined;
 	plugin.register = () => undefined;
 	plugin.addStatusBarItem = () => ({
@@ -172,7 +181,7 @@ async function setup(files: Record<string, TFile>, active: TFile | null, state: 
 	await plugin.onload();
 	if (state !== null) await (plugin as unknown as { sync: { loadInitialState(): Promise<void> } }).sync.loadInitialState();
 	if (handlers.file === null || handlers.editor === null) throw new Error('menu handlers not registered');
-	return { fileMenu: handlers.file, editorMenu: handlers.editor };
+	return { fileMenu: handlers.file, editorMenu: handlers.editor, commands };
 }
 
 const texts = (): string[] => shown.notices.map((n) => (n as SyncNoticeSpec).lines.join(' | '));
@@ -181,6 +190,7 @@ const lastScope = (): Scope | undefined => runs.scopes[runs.scopes.length - 1] a
 beforeEach(() => {
 	shown.notices = [];
 	runs.scopes = [];
+	shownNotices.length = 0;
 	vi.unstubAllGlobals();
 });
 
@@ -232,5 +242,37 @@ describe('page context menus through the registered workspace events (ONC-34)', 
 		fileMenu(menu, note('A.md'));
 
 		expect(menu.titles()).toEqual([]);
+	});
+
+	it('offers "Create sub-page" in the editor menu for the edited note of a known page, but not for a note without one', async () => {
+		const { editorMenu } = await setup({ 'Coll/A.md': note('Coll/A.md'), 'Coll/B.md': note('Coll/B.md') }, null, stateWithPage(11, 'Coll/A.md'));
+		const known = new FakeMenu();
+		const unknown = new FakeMenu();
+
+		editorMenu(known, {}, { file: note('Coll/A.md') });
+		editorMenu(unknown, {}, { file: note('Coll/B.md') });
+
+		expect(known.titles()).toContain(t('menu.newSubpage'));
+		expect(unknown.titles()).not.toContain(t('menu.newSubpage'));
+	});
+
+	it('explains from the "Create sub-page" command why a note without a synced page gets no sub-page', async () => {
+		const { commands } = await setup({}, note('Private note.md'));
+		const command = commands.find((candidate) => candidate.id === 'new-subpage');
+		if (command === undefined) throw new Error('new-subpage command not registered');
+
+		command.callback();
+
+		expect(shownNotices).toEqual([t('newPage.noPage')]);
+	});
+
+	it('answers the "Create sub-page" command with a hint when no note is open', async () => {
+		const { commands } = await setup({}, null);
+		const command = commands.find((candidate) => candidate.id === 'new-subpage');
+		if (command === undefined) throw new Error('new-subpage command not registered');
+
+		command.callback();
+
+		expect(shownNotices).toEqual([t('newPage.noNote')]);
 	});
 });

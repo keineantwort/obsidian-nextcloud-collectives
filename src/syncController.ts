@@ -530,10 +530,10 @@ export class SyncController {
 	}
 
 	/**
-	 * The state page of a note for the "Sync current page" command: by its nc_page_id, or by its path where the file
-	 * is not linked (a collision keeps the user's file at the occupied path).
+	 * The state page of a note: by its nc_page_id, or by its path where the file is not linked (a collision keeps the
+	 * user's file at the occupied path). Used by "Sync current page" and to check the parent page of a new sub-page.
 	 */
-	private pageOf(path: string): PageState | undefined {
+	pageOf(path: string): PageState | undefined {
 		const pages = this.lastState?.pages;
 		if (pages === undefined) return undefined;
 		const vault = createObsidianVault(this.host.app);

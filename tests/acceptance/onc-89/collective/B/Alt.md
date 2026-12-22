@@ -1,0 +1,2 @@
+Sub-page "Alt" below "B" of the test case ONC-89. It comes from `tests/acceptance/onc-89/collective/B/Alt.md`.
+Marker text of the case: ALT-CONTENT-ONC-89. This content must stay unchanged even when the test tries to create "Alt" again.
