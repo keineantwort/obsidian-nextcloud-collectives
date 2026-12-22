@@ -1,0 +1,2 @@
+Page "A" of the test case ONC-89. It comes from `tests/acceptance/onc-89/collective/A.md`.
+Leaf page without sub-pages at the start of the test. The test creates the sub-page "Kind" below it; this text stays unchanged.

@@ -67,6 +67,8 @@ export default defineConfig(
 			'obsidianmd/no-global-this': 'off',
 			// Fixtures model the default config folder on purpose; src/ still gets the rule.
 			'obsidianmd/hardcoded-config-path': 'off',
+			// The obsidian stub implements the element helpers this rule demands on top of the plain DOM.
+			'obsidianmd/prefer-create-el': 'off',
 		},
 	},
 );
