@@ -12,7 +12,7 @@ import { DEFAULT_ATTACHMENT_PATTERN, DEFAULT_MAX_ATTACHMENT_MB } from '../mappin
 import type { AttachmentOptions } from '../mapping/attachments';
 import type { LinkIndex } from '../mapping/links';
 import type { NcMeta } from '../mapping/frontmatter';
-import { planLocalPaths, remotePagePath } from '../mapping/paths';
+import { pathKey, planLocalPaths, remotePagePath } from '../mapping/paths';
 import type { CollectiveTree, PathPlan } from '../mapping/paths';
 import type { Translator } from '../i18n';
 import type { WebdavClient } from '../api/webdavClient';
@@ -79,6 +79,12 @@ export interface SyncRunDeps {
 	confirm: (proposals: Proposal[]) => Promise<ReadonlyMap<string, Decision>>;
 	/** Called with the page index of each pass, so the conflict dialog can hash and show texts like the sync does. */
 	onLinks?: (links: LinkIndex) => void;
+	/**
+	 * Called once at the end of a run with the nc_page_id every synced file carries (pathKey → id): the local scan reads
+	 * it from the file text when the metadata cache has none, and pages the run linked count with their placed file. A
+	 * file the scan saw without an id has no entry – its path never stands in for a missing id.
+	 */
+	onLocalIds?: (ids: ReadonlyMap<string, PageId>) => void;
 	/** Called once per run with the Nextcloud version of the server (architecture §12); not called if it could not be read. */
 	onServerVersion?: (version: ServerVersion) => void;
 	t: Translator;
@@ -133,11 +139,14 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 	let scoped = deps.scope;
 	/** Target pages of the scoped run, for the result's page count; null = full run. */
 	let targetCount: number | null = null;
+	/** pathKey → nc_page_id as the scans saw it (null = the file carries none); the source of onLocalIds. */
+	const seenIds = new Map<string, PageId | null>();
 	const saver = createThrottledPersist((current) => deps.stateStore.save(current), () => (deps.now?.() ?? new Date()).getTime());
 	try {
 		for (let pass = 0; pass < MAX_PASSES; pass++) {
 			const remote = await scanRemote(clients.collectives);
 			const local = await scanLocal(deps.vault);
+			for (const file of local.files) seenIds.set(pathKey(file.path), file.pageId);
 			if (first && !hasPages && local.nonEmpty) {
 				if (!(await deps.confirmInitialSync())) return { kind: 'cancelled' };
 			}
@@ -234,6 +243,14 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 		throw err;
 	}
 	await saver.flush();
+	// Pages the run linked count with their placed file; a file the scan saw without an id keeps its path out of it.
+	const localIds = new Map<string, PageId>();
+	for (const page of Object.values(state.pages)) if (!isCollision(page)) localIds.set(pathKey(page.localPath), page.pageId);
+	for (const [key, pageId] of seenIds) {
+		if (pageId === null) localIds.delete(key);
+		else localIds.set(key, pageId);
+	}
+	deps.onLocalIds?.(localIds);
 	return { kind: 'done', result: total, skips, openConflicts: countConflicts(state), pages: targetCount ?? Object.keys(state.pages).length };
 }
 

@@ -156,6 +156,8 @@ export class SyncController {
 	private lastState: SyncState | null = null;
 	/** Page index of the last sync pass: conflict texts and hashes convert links like the sync (architecture §9). */
 	private lastLinks: LinkIndex | null = null;
+	/** pathKey → nc_page_id of the last sync run (from the file text where the metadata cache had none). */
+	private lastFileIds = new Map<string, PageId>();
 
 	constructor(private readonly host: ControllerHost) {}
 
@@ -370,6 +372,9 @@ export class SyncController {
 				onServerVersion: (version) => { this.noteServerVersion(version); },
 				onLinks: (links) => {
 					this.lastLinks = links;
+				},
+				onLocalIds: (ids) => {
+					this.lastFileIds = new Map(ids);
 				},
 				// An automatic run never opens a dialog: it cancels the initial sync and defers all questions.
 				confirmInitialSync: () => (manual ? ask(() => confirmInitialSync(app, t)) : Promise.resolve(false)),
@@ -609,12 +614,14 @@ export class SyncController {
 
 	/**
 	 * The state page a note is linked to by its nc_page_id: the only target of "Open current page in Collectives", without
-	 * the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note opens nothing.
+	 * the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note opens nothing. The id
+	 * comes from the file itself: the metadata cache first, else the id the last sync read from that file's text there
+	 * (the cache lags behind a note the sync just wrote – Martin, PR #91).
 	 */
 	private knownPage(path: string): PageState | undefined {
 		const pages = this.lastState?.pages;
 		if (pages === undefined) return undefined;
-		const pageId = createObsidianVault(this.host.app).cachedPageId(path);
+		const pageId = createObsidianVault(this.host.app).cachedPageId(path) ?? this.lastFileIds.get(pathKey(path));
 		return pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
 	}
 
