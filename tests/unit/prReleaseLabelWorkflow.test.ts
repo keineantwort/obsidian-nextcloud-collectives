@@ -31,8 +31,10 @@ describe('pr-release-label.yml: the mandatory check on every pull request', () =
 });
 
 describe('pr-release-label.yml: no code of the pull request runs with github.token (PLA-67 H1)', () => {
-	it('only runs for pull requests from this repository, like preview.yml', () => {
-		expect(workflow).toContain('if: github.event.pull_request.head.repo.full_name == github.repository');
+	it('only runs for pull requests from this repository and the factory fork, like preview.yml', () => {
+		expect(workflow).toMatch(
+			/if: >-\n\s+github\.event\.pull_request\.head\.repo\.full_name == github\.repository\n\s+\|\| github\.event\.pull_request\.head\.repo\.full_name == 'planet-express\/nextcloud-collectives'\n\s+runs-on:/,
+		);
 	});
 
 	it('takes the checker from the base revision instead of a plain run out of the checkout', () => {

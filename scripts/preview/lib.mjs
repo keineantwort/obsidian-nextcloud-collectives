@@ -103,6 +103,21 @@ export function previewComments(comments) {
 }
 
 /**
+ * Whether this run may comment on the pull request: PREVIEW_COMMENT is `false` for pull requests from a fork, whose
+ * workflow token is read-only (ADR 0042).
+ */
+export function mayComment(env) {
+	return env.PREVIEW_COMMENT !== 'false';
+}
+
+/**
+ * Turns the text of the preview comment into the text for the job log and the job summary: without the marker.
+ */
+export function summaryText(body) {
+	return body.replace(COMMENT_MARKER, '').trim() + '\n';
+}
+
+/**
  * Compares two page paths segment by segment, so that a parent sorts before its children and siblings sort by title.
  */
 function comparePaths(a, b) {

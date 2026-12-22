@@ -1,17 +1,20 @@
 name: Preview
 
-# PR preview with manual acceptance (ONC-69, ADR 0035): for every pull request from this repository, a running preview
-# on the runner dev-docker (192.168.6.138, LAN/VPN only): Obsidian in the browser with the PR build, a test Nextcloud
-# with Collectives, the build files for a phone, and the test cases the pull request adds or changes
-# (tests/acceptance/onc-<issue>/). A comment on the pull request carries the links; every run updates that one comment.
+# PR preview with manual acceptance (ONC-69, ADR 0035): for every pull request from this repository or from the factory
+# fork planet-express/nextcloud-collectives (ADR 0042), a running preview on the runner dev-docker (192.168.6.138,
+# LAN/VPN only): Obsidian in the browser with the PR build, a test Nextcloud with Collectives, the build files for
+# a phone, and the test cases the pull request adds or changes (tests/acceptance/onc-<issue>/). A comment on the pull request
+# carries the links; every run updates that one comment.
+# For a pull request from the fork there is no comment (read-only token): the text is in the job log and the job summary.
 #
 # - opened, reopened, synchronize: waits for the check "CI / build-and-test (pull_request)" of the head commit, then
 #   deploys from scratch (scripts/preview/preview.mjs deploy). Red build or unhealthy environment: nothing stays
 #   deployed, the comment names the error and links this run.
 # - closed (merged or not): deletes the containers and volumes of the pull request, the comment says so.
 # - nightly and by hand: deletes every preview whose pull request is no longer open.
-# The preview is not a required check (docs/release.md), so it never blocks a merge. Pull requests from forks get no
-# preview. Ports follow from the PR number: Obsidian 10000+nr (HTTPS, self-signed), Nextcloud 11000+nr, files 12000+nr.
+# The preview is not a required check (docs/release.md), so it never blocks a merge. Pull requests from other forks
+# get no preview. Ports follow from the PR number: Obsidian 10000+nr (HTTPS, self-signed), Nextcloud 11000+nr, files
+# 12000+nr.
 # Runner requirements: docs/ci-runner.md.
 on:
   pull_request:
@@ -38,16 +41,23 @@ jobs:
     name: Deploy
     if: >-
       github.event_name == 'pull_request' && github.event.action != 'closed'
-      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.pull_request.head.repo.full_name == github.repository
+      || github.event.pull_request.head.repo.full_name == 'planet-express/nextcloud-collectives')
     # Host runner without a job container: Node 24, git, curl, Docker with Compose (docs/ci-runner.md).
     runs-on: dev-docker
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
-          # The head commit itself (not the merge with the base): exactly the build the pull request shows.
-          ref: ${{ github.event.pull_request.head.sha }}
+          # The pull request ref of this repository: the head commit of a fork is on none of the branches here.
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
           fetch-depth: 0
+
+      # The head commit of this run itself, also when a newer push has already moved the pull request ref.
+      - name: Check out the head commit
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: git checkout -q --detach "$SHA"
 
       # The branch name only travels through the environment, never into the script text (injection).
       - name: Fetch the base branch
@@ -61,13 +71,16 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
           BASE: origin/${{ github.base_ref }}
+          # The token of a pull request from the fork is read-only: the text goes to the job log and summary instead.
+          PREVIEW_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/preview/preview.mjs deploy
 
   teardown:
     name: Remove
     if: >-
       github.event_name == 'pull_request' && github.event.action == 'closed'
-      && github.event.pull_request.head.repo.full_name == github.repository
+      && (github.event.pull_request.head.repo.full_name == github.repository
+      || github.event.pull_request.head.repo.full_name == 'planet-express/nextcloud-collectives')
     runs-on: dev-docker
     timeout-minutes: 10
     steps:
@@ -78,6 +91,8 @@ jobs:
           TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          # The token of a pull request from the fork is read-only: the text goes to the job log and summary instead.
+          PREVIEW_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/preview/preview.mjs teardown
 
   cleanup:
