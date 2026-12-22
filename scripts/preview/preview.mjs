@@ -7,9 +7,11 @@
 //   node scripts/preview/preview.mjs cleanup    delete every preview whose pull request is no longer open
 //
 // Environment (all from the workflow): API (repository API URL, e.g. https://forgejo/api/v1/repos/owner/repo), TOKEN
-// (may write issue comments), PR (number; deploy, teardown), SHA (head commit; deploy, teardown), BASE (git ref of the
-// base branch, fetched; deploy), PREVIEW_HOST (LAN address of the runner host), REPO_URL (web URL of the repository),
-// RUN_URL (web URL of this workflow run). Optional: CI_TIMEOUT_MIN (default 30), NC_VERSION (default 35).
+// (may write issue comments, unless PREVIEW_COMMENT is `false`), PR (number; deploy, teardown), SHA (head commit;
+// deploy, teardown), BASE (git ref of the base branch, fetched; deploy), PREVIEW_HOST (LAN address of the runner host),
+// REPO_URL (web URL of the repository), RUN_URL (web URL of this workflow run). Optional: CI_TIMEOUT_MIN (default 30), NC_VERSION (default 35),
+// PREVIEW_COMMENT (`false` for pull requests from a fork: the token is read-only, so the text goes to the job log and to
+// GITHUB_STEP_SUMMARY instead of a comment, ADR 0042).
 // The Nextcloud accounts are the throwaway ones of the local test server (scripts/dev-nextcloud/.env.example), so they
 // are known before a preview exists and can stand in the pull request (ADR 0035).
 //
@@ -23,8 +25,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, previewComments,
-	parseEnv, prFromProjectName, previewPorts, projectName, renderComment,
+	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, mayComment, orphanedPreviews, previewComments,
+	parseEnv, prFromProjectName, previewPorts, projectName, renderComment, summaryText,
 } from './lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -72,8 +74,15 @@ async function api(method, path, body) {
  * Creates the preview comment of the pull request or updates the existing one (found by its marker). A comment that
  * only looks like ours (someone else's, starting with the marker) cannot be edited: the next candidate is tried, and only
  * when none can be edited a new comment is written. So repeated runs keep editing that new comment.
+ * Without permission to comment the text goes to the job log and the job summary (the latest status replaces the last).
  */
 async function upsertComment(pr, body) {
+	if (!mayComment(process.env)) {
+		const text = summaryText(body);
+		console.log(text);
+		if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+		return;
+	}
 	const comments = [];
 	for (let page = 1; ; page++) {
 		const batch = await api('GET', `/issues/${pr}/comments?page=${page}&limit=50`);

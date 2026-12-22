@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-05
-- Related: architecture §13, `docs/ci-runner.md`, `AGENTS.md` section "Manual acceptance", issue ONC-69
+- Related: architecture §13, `docs/ci-runner.md`, `AGENTS.md` section "Manual acceptance", issue ONC-69; points 4 and 5 (forks, comment) extended by [0042](0042-pull-requests-from-the-factory-fork.md)
 
 ## Context
 
