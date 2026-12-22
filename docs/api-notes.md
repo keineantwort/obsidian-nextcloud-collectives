@@ -265,17 +265,22 @@ Limits of this verification:
 
 ## 14. Browser URL of "Open current page in Collectives" (ONC-88)
 
-**Not yet verified.** The expected form below comes from code reading; the live check runs over the integration test in
-`integration.yml` and the acceptance on the PR preview, and its result is recorded here before the merge.
+The command builds `{origin}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page
+of a collective (`parentId` 0) and `…/{pageSlug}-{pageId}` for every other page (`collectivesWebUrl` in
+`src/mapping/links.ts`), with the server sub-path exactly once and every path segment percent-encoded (`encodeSegment`).
+The slugs in the URL come from `listCollectives` (collective) and `getPage` (page) at the moment of the call and are used
+as the server sends them.
 
-- The command builds `{origin}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page
-  of a collective (`parentId` 0) and `…/{pageSlug}-{pageId}` for every other page (`collectivesWebUrl` in
-  `src/mapping/links.ts`), with the server sub-path exactly once and every path segment percent-encoded (`encodeSegment`).
-- **The `/index.php/` form is the expectation and is not confirmed.** It is the form the link picker writes (§7). In the
-  browser check of §9, clicked links of that form failed ("Collective not found") while `/apps/collectives/…` worked –
-  presumably when pretty URLs are active. A page opened from the plugin is not a clicked link in Text, so the form is
-  expected to work; it has to be confirmed at the preview server and is then documented here.
-- The slugs in the URL come from `listCollectives` (collective) and `getPage` (page) at the moment of the call and are used
-  as the server sends them. Whether a server keeps slugs that the form `{slug}-{id}` cannot carry is unverified.
-- For the landing page the URL ends at the collective segment; that this is the collective's start page in the web app is
-  also part of the not yet verified expectation.
+**Observed in the preview of PR #91 (Martin):** the context-menu entries work. At the login the `redirect_url` carried
+the targets (paths, without a host)
+
+- `/index.php/apps/collectives/ONC-Preview-1` – the landing page of the collective `ONC Preview` (its start page)
+- `/index.php/apps/collectives/ONC-Preview-1/A-97` – the page `A`
+
+Nothing is derived from this observation about the content rendered after the login or about individual devices; both
+stay with the manual acceptance.
+
+**Not the finding of §9 (2026-10-16).** That browser check followed links *clicked in the Text editor*: with pretty URLs
+the `/index.php/…` form failed there as a page link ("Collective not found") while `/apps/collectives/…` worked. The URL
+of this command is not such a content link – it is the entry address of the web app, in the form the link picker writes
+(§7) – and the preview observation above refers to `redirect_url` targets at the login, not to links inside page text.
