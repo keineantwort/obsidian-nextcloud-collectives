@@ -10,8 +10,10 @@ import { versionStatus, type ServerVersion } from './api/versionCheck';
 import type { Translator } from './i18n';
 import { toRemote } from './mapping/frontmatter';
 import type { PageId } from './api/types';
+import { collectivesWebUrl } from './mapping/links';
 import type { LinkContext, LinkIndex } from './mapping/links';
 import { pathKey } from './mapping/paths';
+import { describeConnectionError } from './settings/connectionMessages';
 import type { NcSettings } from './settings/types';
 import { applyResolution, countConflicts, listConflicts, withCurrentPaths } from './sync/conflicts';
 import type { ConflictChoice, ConflictEntry, ResolutionVault } from './sync/conflicts';
@@ -33,7 +35,7 @@ import { showSyncNotice } from './ui/showSyncNotice';
 import type { LastRun } from './ui/statusBar';
 import { describeSyncError, describeSyncOutcome } from './ui/syncNotices';
 import type { SyncNoticeSpec } from './ui/syncNotices';
-import { AuthError, ApiChangedError, ConfigError, NetworkError, errorLogFields } from './util/errors';
+import { AuthError, ApiChangedError, ConfigError, NetworkError, NotFoundError, errorLogFields } from './util/errors';
 import type { Logger } from './util/logger';
 
 /** What the controller needs from the plugin. */
@@ -181,6 +183,68 @@ export class SyncController {
 			return;
 		}
 		await this.request('manual', { queued: false, targets: [{ pageId: known.pageId, key: pathKey(path) }] });
+	}
+
+	/** True when the note is linked to a page of the sync state — the target the "Open in Collectives" menu entry needs. */
+	hasKnownPage(path: string): boolean {
+		return this.knownPage(path) !== undefined;
+	}
+
+	/**
+	 * The command "Open current page in Collectives": the browser shows the page of the note (architecture §11). Neither a
+	 * sync run nor any state change; a note without a known page gets a hint. `open` performs the browser call in main.ts.
+	 */
+	async openPageInCollectives(path: string, open: (url: string) => void): Promise<void> {
+		const { t, log } = this.host;
+		const page = this.knownPage(path);
+		if (page === undefined) {
+			showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+			return;
+		}
+		let serverUrl: string;
+		try {
+			serverUrl = normalizeServerUrl(this.host.settings().serverUrl);
+		} catch (err) {
+			showSyncNotice({ lines: [t('open.failed', { reason: describeConnectionError(err, t, 'sync.error.unknown') })], level: 'error' });
+			return;
+		}
+		// The page IDs of the state belong to the server they were synced with; a changed address is answered with a sync.
+		if (this.lastState?.serverUrl !== serverUrl) {
+			showSyncNotice({ lines: [t('open.serverChanged')], level: 'warning' });
+			return;
+		}
+		const appPassword = await this.host.readPassword();
+		if (appPassword === null || appPassword === '') {
+			showSyncNotice({ lines: [t('open.noPassword')], level: 'warning' });
+			return;
+		}
+		try {
+			const collectives = createApiClients({
+				baseUrl: serverUrl,
+				username: this.host.settings().username.trim(),
+				appPassword,
+				request: obsidianRequest,
+				retry: true,
+			}).collectives;
+			const collective = (await collectives.listCollectives()).find((entry) => entry.id === page.collectiveId);
+			if (collective === undefined) {
+				showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+				return;
+			}
+			const landing = page.parentId === 0;
+			const target = landing
+				? undefined
+				: { slug: (await collectives.getPage(page.collectiveId, page.pageId)).slug, id: page.pageId };
+			open(collectivesWebUrl(serverUrl, { slug: collective.slug, id: collective.id }, target));
+		} catch (err) {
+			// A deleted page or a missing collective is the same unknown target as a missing id; reachability is an error.
+			if (err instanceof NotFoundError) {
+				showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+				return;
+			}
+			log.warn('Open in Collectives failed', errorLogFields(err));
+			showSyncNotice({ lines: [t('open.failed', { reason: describeConnectionError(err, t, 'sync.error.unknown') })], level: 'error' });
+		}
 	}
 
 	/**
@@ -541,6 +605,17 @@ export class SyncController {
 		const linked = pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
 		if (linked !== undefined) return linked;
 		return Object.values(pages).find((page) => pathKey(page.localPath) === pathKey(path));
+	}
+
+	/**
+	 * The state page a note is linked to by its nc_page_id: the only target of "Open current page in Collectives", without
+	 * the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note opens nothing.
+	 */
+	private knownPage(path: string): PageState | undefined {
+		const pages = this.lastState?.pages;
+		if (pages === undefined) return undefined;
+		const pageId = createObsidianVault(this.host.app).cachedPageId(path);
+		return pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
 	}
 
 	private linkContext(pageId: PageId): LinkContext | undefined {

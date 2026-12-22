@@ -2,6 +2,7 @@
 // no Obsidian, no network imports. The index of pages comes from the caller.
 import slug from 'slug';
 import type { CollectiveId, PageId } from '../api/types';
+import { ConfigError } from '../util/errors';
 import { attachmentUrl, parseAttachmentUrl } from './attachments';
 import type { AttachmentIndex } from './attachments';
 import { pathKey } from './paths';
@@ -391,6 +392,24 @@ function remoteLink(source: LinkTarget, target: LinkTarget, text: string, headin
 	}
 	const base = `${basePath}/apps/collectives/${encodeURIComponent(target.collectiveSlug)}-${target.collectiveId}`;
 	return `[${text}](${target.landing ? base : `${base}/${encodeURIComponent(target.slug)}-${target.pageId}`}${anchor})`;
+}
+
+/**
+ * Absolute URL of a page in the Collectives web app ("Open current page in Collectives", architecture §11):
+ * `{server}{basePath}/index.php/apps/collectives/{slug}-{id}`. For the landing page of a collective (`page` left out) the
+ * collective segment is the whole URL. Slugs arrive unvalidated and are encoded safely per path segment (`encodeSegment`).
+ * The index.php form is documented in `docs/api-notes.md` §14 as not yet verified. A server URL without an origin is a
+ * configuration error, not a guessed URL.
+ */
+export function collectivesWebUrl(
+	serverUrl: string,
+	collective: { slug: string; id: CollectiveId },
+	page?: { slug: string; id: PageId },
+): string {
+	const origin = originOf(serverUrl);
+	if (origin === null) throw new ConfigError('serverUrl', 'invalid');
+	const base = `${origin}${basePathOf(serverUrl)}/index.php/apps/collectives/${encodeSegment(`${collective.slug}-${collective.id}`)}`;
+	return page === undefined ? base : `${base}/${encodeSegment(`${page.slug}-${page.id}`)}`;
 }
 
 // ---------------------------------------------------------------------------

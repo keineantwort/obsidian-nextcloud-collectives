@@ -52,7 +52,11 @@ class FakeMenu {
 
 interface PageMenuHost {
 	addPageMenu(menu: FakeMenu, target: TAbstractFile): void;
-	sync: { runPageFromUi(path: string): Promise<void> } | null;
+	sync: {
+		runPageFromUi(path: string): Promise<void>;
+		hasKnownPage(path: string): boolean;
+		openPageInCollectives(path: string, open: (url: string) => void): Promise<void>;
+	} | null;
 }
 
 function note(path: string): TFile {
@@ -87,6 +91,8 @@ function setup(files: Record<string, TFile>, active: TFile | null): { host: Page
 		runPageFromUi: async (path: string) => {
 			calls.push(path);
 		},
+		hasKnownPage: () => false,
+		openPageInCollectives: () => Promise.resolve(),
 	};
 	return { host, calls };
 }
