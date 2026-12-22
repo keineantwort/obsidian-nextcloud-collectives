@@ -71,6 +71,7 @@ interface PageMenuHost {
 		runPageFromUi(path: string): Promise<void>;
 		hasKnownPage(path: string): boolean;
 		openPageInCollectives(path: string, open: (url: string) => void): Promise<void>;
+		pageOf(path: string): unknown;
 	} | null;
 }
 
@@ -106,7 +107,9 @@ const noticeContent = {
 
 /**
  * Plugin with a vault where `files` exist, loaded for real so the commands and both context-menu handlers are
- * registered. `known` is what the fake sync answers to hasKnownPage; the fake records the commands' requests.
+ * registered. The fake sync serves both menu checks: `known` is what it answers to hasKnownPage (the "Open current
+ * page in Collectives" entry, ONC-88); pageOf reports a page for every existing file (the "Create sub-page…" entry,
+ * ONC-89). It records the commands' requests.
  */
 async function setup(files: Record<string, TFile>, active: TFile | null, known = false) {
 	const calls: string[] = [];
@@ -174,6 +177,7 @@ async function setup(files: Record<string, TFile>, active: TFile | null, known =
 		openPageInCollectives: async (path: string) => {
 			opened.push(path);
 		},
+		pageOf: (path: string) => (files[path] === undefined ? undefined : { pageId: 1 }),
 	};
 	if (handlers.file === null || handlers.editor === null) throw new Error('menu handlers not registered');
 	return { host, calls, opened, commands, fileMenu: handlers.file, editorMenu: handlers.editor, windowOpen, realSync };
@@ -191,7 +195,7 @@ describe('page context menu', () => {
 
 		host.addPageMenu(menu, note('Coll/A.md'));
 
-		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…']);
+		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…', 'Create sub-page…']);
 	});
 
 	it('offers no entry for a note outside the sync scope', async () => {
@@ -235,7 +239,7 @@ describe('page context menu: "Open current page in Collectives" (ONC-88)', () =>
 
 		host.addPageMenu(menu, note('Coll/A.md'));
 
-		expect(menu.titles()).toEqual(['Sync current page', 'Open current page in Collectives', 'Set page emoji…', 'Rename page…']);
+		expect(menu.titles()).toEqual(['Sync current page', 'Open current page in Collectives', 'Set page emoji…', 'Rename page…', 'Create sub-page…']);
 	});
 
 	it('omits the entry for an unsynchronized note in the collective folder', async () => {
@@ -244,7 +248,9 @@ describe('page context menu: "Open current page in Collectives" (ONC-88)', () =>
 
 		host.addPageMenu(menu, note('Coll/A.md'));
 
-		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…']);
+		// The pageOf mock answers for any existing file (the sub-page group's model), so that entry shows; only the
+		// "Open current page in Collectives" entry is what a known page decides about.
+		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…', 'Create sub-page…']);
 	});
 
 	it('opens the clicked note even when another note is active', async () => {

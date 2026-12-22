@@ -1,0 +1,2 @@
+Page "B" of the test case ONC-89. It comes from `tests/acceptance/onc-89/collective/B.md`.
+The seeding of the preview puts the sub-page "Alt" below it, so on the server "B" becomes a folder page. This text stays unchanged.

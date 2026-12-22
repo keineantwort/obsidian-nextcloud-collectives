@@ -22,6 +22,8 @@ The plugin syncs the structure too, not only the text. Each collective is a fold
 
 Use the menu entry **Rename page…** (or the command **Rename page**) to rename a page with sub-pages: it renames the note and its folder together. See [Commands and menus](commands.md).
 
+Use the menu entry **Create sub-page…** (or the command **Create sub-page**) to create a sub-page below a page: an empty note appears in the right place (`A.md` → `A/Kind.md`), and the next sync turns it into the page below that parent. The command does not move the parent note; the sync then establishes the folder structure and the parent becomes a folder note (`A/A.md`). See [Commands and menus](commands.md).
+
 ## Changes on the server
 
 - A page that was renamed or moved on the server is renamed or moved in the vault. Obsidian updates the links to it.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types (a CI script)
-import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, orphanedPreviews, parseEnv, previewComments, prFromProjectName, previewPorts, projectName, renderComment } from '../../scripts/preview/lib.mjs';
+import { CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, mayComment, orphanedPreviews, parseEnv, previewComments, prFromProjectName, previewPorts, projectName, renderComment, summaryText } from '../../scripts/preview/lib.mjs';
 
 type Ports = { obsidian: number; nextcloud: number; files: number };
 type Status = { context: string; status: string };
@@ -17,6 +17,8 @@ const orphans = orphanedPreviews as (previewPrs: number[], openPrs: number[]) =>
 const candidates = previewComments as (comments: Comment[]) => Comment[];
 const pagesOf = collectivePages as (files: string[]) => Page[];
 const render = renderComment as (info: Info) => string;
+const commentAllowed = mayComment as (env: Record<string, string | undefined>) => boolean;
+const summaryOf = summaryText as (body: string) => string;
 const envOf = parseEnv as (text: string) => Record<string, string>;
 const ciContext = CI_CONTEXT as string;
 const commentMarker = COMMENT_MARKER as string;
@@ -177,6 +179,18 @@ describe('previewComments', () => {
 
 	it('ignores a comment that only quotes the marker further down', () => {
 		expect(candidates([{ id: 1, body: `Why does the bot write ${commentMarker}?` }])).toEqual([]);
+	});
+});
+
+describe('mayComment and summaryText (pull requests from the fork)', () => {
+	it('comments unless PREVIEW_COMMENT is false', () => {
+		expect(commentAllowed({})).toBe(true);
+		expect(commentAllowed({ PREVIEW_COMMENT: 'true' })).toBe(true);
+		expect(commentAllowed({ PREVIEW_COMMENT: 'false' })).toBe(false);
+	});
+
+	it('drops the comment marker and keeps the text', () => {
+		expect(summaryOf(`${COMMENT_MARKER}\n### PR preview: ready\n\ntext`)).toBe('### PR preview: ready\n\ntext\n');
 	});
 });
 

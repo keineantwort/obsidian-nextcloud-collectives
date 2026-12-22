@@ -16,6 +16,7 @@
 | **Konflikte anzeigen** | Öffnet den Konflikt-Dialog. Gibt es keinen Konflikt: „Es gibt keine offenen Konflikte.“ Siehe [Konflikte](conflicts.md#der-konflikt-dialog). |
 | **Seiten-Emoji setzen** | Öffnet den Emoji-Dialog für die geöffnete Notiz. Ohne geöffnete Notiz: „Öffne zuerst eine Notiz.“ Siehe [Emoji und Tags](tags-emoji-links-attachments.md#emoji-setzen). |
 | **Seite umbenennen** | Benennt die Seite der geöffneten Notiz um. Bei einer Seite mit Unterseiten werden Notiz und Ordner zusammen umbenannt. |
+| **Neue Unterseite anlegen** | Legt eine leere Notiz als Unterseite unterhalb der Seite der geöffneten Notiz an und öffnet sie; die nächste Synchronisierung legt die Seite an. |
 | **Protokoll anzeigen** | Zeigt das Protokoll dieser Sitzung. Siehe [Hilfe bei Problemen](troubleshooting.md#das-protokoll). |
 
 ### Aktuelle Seite in Collectives öffnen
@@ -34,6 +35,14 @@ Notizen, die keine synchronisierten Seiten sind, und die Startseite eines Collec
 
 Du kannst Notizen und Ordner auch wie gewohnt in Obsidian umbenennen. Das Plugin bemerkt es bei der nächsten Synchronisierung. Der Befehl erspart dir nur, Notiz und Ordner getrennt umzubenennen.
 
+### Neue Unterseite anlegen
+
+Der Dialog **Neue Unterseite anlegen** fragt den „Titel“, den Namen der neuen Notiz. Zeichen, die in Dateinamen nicht erlaubt sind, werden zu `_`; ein angehängtes `.md` wird entfernt. Bleibt nichts Brauchbares übrig, ist der Name für die Ordnernotiz der Seite reserviert (zum Beispiel `a` unter `A.md`) oder gibt es schon eine Notiz oder einen Ordner mit diesem Namen, sagt der Dialog das und legt nichts an. Nach **Anlegen** öffnet sich eine leere Notiz; die nächste Synchronisierung macht daraus eine Seite in Collectives.
+
+Die Notiz entsteht unterhalb der Seite der geöffneten Notiz: bei einer Seite ohne Unterseiten in einem neuen Ordner mit dem Namen der Seite (`Onboarding.md` → `Onboarding/Neu.md`), bei einer Seite mit Unterseiten und bei der Startseite eines Collectives im Ordner, den es schon gibt (`Prozesse/Prozesse.md` → `Prozesse/Neu.md`, `Handbuch.md` → `Neu.md`). Die Notiz der Elternseite wird nicht verschoben; die Ordnerstruktur stellt danach der Sync her, siehe [Struktur](structure.md).
+
+Der Befehl und der Menüeintrag werden nur für Notizen synchronisierter Seiten angeboten. Ohne geöffnete Notiz: „Öffne zuerst eine Notiz.“ Auf einer Notiz ohne synchronisierte Seite dahinter: „Zu dieser Notiz gehört keine synchronisierte Seite, also gibt es keine Elternseite für eine Unterseite.“
+
 ## Symbol in der Seitenleiste
 
 Das Symbol **Mit Nextcloud Collectives synchronisieren** (zwei kreisförmige Pfeile) in der Seitenleiste (Ribbon) tut dasselbe wie **Jetzt synchronisieren**. Auf dem Handy findest du es im Menü der Seitenleiste.
@@ -46,6 +55,7 @@ Rechtsklick (auf dem Handy langes Tippen) auf eine synchronisierte Notiz oder de
 - **Aktuelle Seite in Collectives öffnen**: wie der Befehl **Aktuelle Seite in Collectives öffnen**, für die angeklickte Notiz – auch wenn eine andere Notiz geöffnet ist. Der Eintrag erscheint nur für Notizen, die mit einer Seite verknüpft sind (auch bei offenem Konflikt). Beim Ordner einer Seite wird die Seite seiner Notiz geöffnet.
 - **Seiten-Emoji setzen …**: wie der Befehl **Seiten-Emoji setzen**, für diese Seite.
 - **Seite umbenennen …**: wie der Befehl **Seite umbenennen**, für diese Seite. Fehlt bei der Startseite eines Collectives.
+- **Neue Unterseite anlegen …**: wie der Befehl **Neue Unterseite anlegen**, für diese Seite. Wird nur gezeigt, wenn die Notiz mit einer synchronisierten Seite verknüpft ist.
 
 Dieselben Einträge stehen im Editor-Menü einer synchronisierten Notiz (das Menü „…“ oder Rechtsklick in den Text).
 

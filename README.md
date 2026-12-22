@@ -18,6 +18,7 @@ Install it from Obsidian's community plugins (see [Installation](#installation))
 
 - All collectives of your account, each as a top-level folder of the vault.
 - Pages and their hierarchy: a page with sub-pages is a folder with a note of the same name.
+- The command **Create sub-page** (also in the file and editor menus) adds an empty note below the open page and opens it; the next sync creates the page in Collectives.
 - New, renamed, moved and deleted pages and collectives in both directions. Deleting on the server asks you first, and deleted pages go to the Collectives trash, where you can restore them.
 - Page emoji and tags in the note's properties (frontmatter), synced both ways.
 - Links between pages: Obsidian wikilinks in the vault, Collectives links on the server. Links to a heading jump to the heading in both apps.

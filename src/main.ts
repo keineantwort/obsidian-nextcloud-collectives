@@ -13,6 +13,7 @@ import { StateStore, type StateFile } from './sync/stateStore';
 import { SyncController } from './syncController';
 import { StatusBar } from './ui/statusBar';
 import { isLandingNote, noteStem, planPageRename } from './mapping/renamePage';
+import { planNewPage, type NewPageReason } from './mapping/newPage';
 import { isSyncedPath, pathKey } from './mapping/paths';
 import { pickEmoji } from './ui/emojiModal';
 import { promptName } from './ui/renameModal';
@@ -101,6 +102,15 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 				const note = file === null ? null : this.pageNote(file);
 				if (note === null || isLandingNote(note.path)) new Notice(this.t('rename.noPage'));
 				else void this.renamePage(note);
+			},
+		});
+		this.addCommand({
+			id: 'new-subpage',
+			name: this.t('command.newSubpage'),
+			callback: () => {
+				const file = this.app.workspace.getActiveFile();
+				if (file === null) new Notice(this.t('newPage.noNote'));
+				else void this.newSubpage(file);
 			},
 		});
 		this.registerEvent(this.app.workspace.on('file-menu', (menu, target) => { this.addPageMenu(menu, target); }));
@@ -261,7 +271,7 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		return note !== null && isSyncedPath(note.path, vault.configDir) ? note : null;
 	}
 
-	/** Context menu entries for pages: sync this page, open it in Collectives, set the emoji, rename (note and folder of a page with sub-pages together). */
+	/** Context menu entries for pages: sync this page, open it in Collectives, set the emoji, rename (note and folder of a page with sub-pages together), create a sub-page. */
 	private addPageMenu(menu: Menu, target: TAbstractFile): void {
 		const note = this.pageNote(target);
 		if (note === null) return;
@@ -274,6 +284,9 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		menu.addItem((item) => item.setTitle(this.t('menu.setEmoji')).setIcon('smile-plus').onClick(() => { void this.setPageEmoji(note); }));
 		if (!isLandingNote(note.path)) {
 			menu.addItem((item) => item.setTitle(this.t('menu.renamePage')).setIcon('pencil').onClick(() => { void this.renamePage(note); }));
+		}
+		if (this.sync?.pageOf(note.path) !== undefined) {
+			menu.addItem((item) => item.setTitle(this.t('menu.newSubpage')).setIcon('file-plus').onClick(() => { void this.newSubpage(note); }));
 		}
 	}
 
@@ -297,7 +310,12 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 			if (plan.ok || plan.reason === 'unchanged') return null;
 			return plan.reason === 'exists' ? this.t('rename.error.exists') : this.t('rename.error.empty');
 		};
-		const name = await promptName(this.app, this.t, noteStem(note.path), problem);
+		const name = await promptName(this.app, {
+			title: this.t('rename.title'),
+			label: this.t('rename.input.label'),
+			apply: this.t('rename.apply'),
+			cancel: this.t('rename.cancel'),
+		}, noteStem(note.path), problem);
 		if (name === undefined) return;
 		const plan = planPageRename(note.path, name, exists);
 		if (!plan.ok) return;
@@ -311,6 +329,55 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		} catch (err) {
 			this.log.warn('Page rename failed', errorLogFields(err));
 			new Notice(this.t('rename.failed'));
+		}
+	}
+
+	/**
+	 * Creates the empty note of a new sub-page below the page of `target` and opens it (architecture §11). The next sync
+	 * uploads it as a page under that parent; this command neither syncs nor moves the parent note.
+	 */
+	private async newSubpage(target: TAbstractFile): Promise<void> {
+		const { vault } = this.app;
+		const note = this.pageNote(target);
+		if (note === null || this.sync?.pageOf(note.path) === undefined) {
+			new Notice(this.t('newPage.noPage'));
+			return;
+		}
+		const message = (reason: NewPageReason): string => {
+			if (reason === 'empty') return this.t('newPage.error.empty');
+			if (reason === 'reserved') return this.t('newPage.error.reserved');
+			return this.t('newPage.error.exists');
+		};
+		const taken = new Set(vault.getAllLoadedFiles().map((file) => pathKey(file.path)));
+		const title = await promptName(this.app, {
+			title: this.t('newPage.title'),
+			label: this.t('newPage.input.label'),
+			apply: this.t('newPage.apply'),
+			cancel: this.t('newPage.cancel'),
+		}, '', (typed) => {
+			const plan = planNewPage(note.path, typed, (path) => taken.has(pathKey(path)));
+			return plan.ok ? null : message(plan.reason);
+		});
+		if (title === undefined) return;
+		// The dialog may have taken a while: re-check the parent page and the target before writing.
+		if (this.sync?.pageOf(note.path) === undefined) {
+			new Notice(this.t('newPage.failed'));
+			return;
+		}
+		const again = new Set(vault.getAllLoadedFiles().map((file) => pathKey(file.path)));
+		const plan = planNewPage(note.path, title, (path) => again.has(pathKey(path)));
+		if (!plan.ok) {
+			new Notice(message(plan.reason));
+			return;
+		}
+		try {
+			const folder = plan.path.slice(0, plan.path.lastIndexOf('/'));
+			if (!again.has(pathKey(folder))) await vault.createFolder(folder);
+			const file = await vault.create(plan.path, '');
+			await this.app.workspace.getLeaf(false).openFile(file);
+		} catch (err) {
+			this.log.warn('Subpage creation failed', errorLogFields(err));
+			new Notice(this.t('newPage.failed'));
 		}
 	}
 

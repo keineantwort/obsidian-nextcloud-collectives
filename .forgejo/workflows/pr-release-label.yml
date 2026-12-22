@@ -13,7 +13,8 @@ name: PR release label
 # replace it with a version of its own. Only while it does not exist on the base yet – the bootstrap of the very first
 # pull request that introduces it – the copy in the checkout is used, and still only in that token-less step; nothing
 # from the pull request runs together with the workflow token. The job only runs for pull requests from this
-# repository (head repo check as in preview.yml). The label names travel as a JSON array and are never split on commas.
+# repository and from the factory fork planet-express/nextcloud-collectives (head repo check as in preview.yml,
+# ADR 0042). The label names travel as a JSON array and are never split on commas.
 on:
   pull_request:
     branches: [main]
@@ -21,9 +22,11 @@ on:
 
 jobs:
   check:
-    # Only pull requests from this repository: a fork cannot turn the required check green, and no code outside the
-    # repository is executed with a token of this repository.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Only pull requests from this repository and from the factory fork (ADR 0042): any other fork cannot turn the
+    # required check green. For the fork the workflow token is read-only, which is enough to read the labels.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      || github.event.pull_request.head.repo.full_name == 'planet-express/nextcloud-collectives'
     runs-on: ubuntu-latest
     # Node comes with the image, so no download per run (as in ci.yml).
     container: node:24-bookworm
