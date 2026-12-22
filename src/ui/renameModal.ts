@@ -1,15 +1,22 @@
-// Prompt for the new name of a page (menu and command "Rename page"). Obsidian has no text prompt of its own.
+// Prompt for the name or title of a page ("Rename page", "Create sub-page"). Obsidian has no text prompt of its own.
 import { ButtonComponent, Modal } from 'obsidian';
 import type { App } from 'obsidian';
-import type { Translator } from '../i18n';
+
+/** Texts of the dialog; each command supplies its own (rename a page, create a sub-page). */
+export interface NamePromptTexts {
+	title: string;
+	label: string;
+	apply: string;
+	cancel: string;
+}
 
 /**
  * Asks for a name. `check` returns a message for a name that cannot be used, or null. Resolves with the name, or undefined if
  * the user cancelled. Resolves exactly once.
  */
-export function promptName(app: App, t: Translator, current: string, check: (name: string) => string | null): Promise<string | undefined> {
+export function promptName(app: App, texts: NamePromptTexts, current: string, check: (name: string) => string | null): Promise<string | undefined> {
 	return new Promise((resolve) => {
-		new NameModal(app, t, current, check, resolve).open();
+		new NameModal(app, texts, current, check, resolve).open();
 	});
 }
 
@@ -21,7 +28,7 @@ class NameModal extends Modal {
 
 	constructor(
 		app: App,
-		private readonly t: Translator,
+		private readonly texts: NamePromptTexts,
 		private readonly current: string,
 		private readonly check: (name: string) => string | null,
 		private readonly onDone: (name: string | undefined) => void,
@@ -30,11 +37,11 @@ class NameModal extends Modal {
 	}
 
 	onOpen(): void {
-		const { t, contentEl, modalEl } = this;
-		this.setTitle(t('rename.title'));
+		const { texts, contentEl, modalEl } = this;
+		this.setTitle(texts.title);
 		modalEl.addClass('nc-rename-modal');
 		const row = contentEl.createDiv({ cls: 'nc-rename-row' });
-		row.createEl('label', { text: t('rename.input.label'), attr: { for: 'nc-rename-input' } });
+		row.createEl('label', { text: texts.label, attr: { for: 'nc-rename-input' } });
 		const input = row.createEl('input', { type: 'text', cls: 'nc-rename-input', attr: { id: 'nc-rename-input', 'aria-describedby': 'nc-rename-message' } });
 		input.value = this.current;
 		input.addEventListener('input', () => { this.validate(); });
@@ -44,8 +51,8 @@ class NameModal extends Modal {
 		this.input = input;
 		this.message = contentEl.createDiv({ cls: 'nc-rename-message', attr: { id: 'nc-rename-message', role: 'status', 'aria-live': 'polite' } });
 		const buttons = contentEl.createDiv({ cls: 'modal-button-container' });
-		new ButtonComponent(buttons).setButtonText(t('rename.cancel')).onClick(() => { this.settle(undefined); });
-		this.ok = new ButtonComponent(buttons).setButtonText(t('rename.apply')).setCta().onClick(() => { this.submit(); });
+		new ButtonComponent(buttons).setButtonText(texts.cancel).onClick(() => { this.settle(undefined); });
+		this.ok = new ButtonComponent(buttons).setButtonText(texts.apply).setCta().onClick(() => { this.submit(); });
 		this.validate();
 		input.focus();
 		input.select();

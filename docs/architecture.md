@@ -196,6 +196,7 @@ src/
     tags.ts               tag names between Collectives and the `tags` property
     emoji.ts              "exactly one emoji" rule, offered emojis
     renamePage.ts         rename a page note together with its folder
+    newPage.ts            target path and name checks for a new sub-page note (architecture §11)
   ui/
     initialSyncModal.ts   first-sync dialog
     confirmView.ts        pure texts and answers of the confirmation dialog; confirmModal.ts shows it
@@ -204,7 +205,7 @@ src/
     conflictView.ts       pure texts/diff lines for the conflict dialog; conflictModal.ts shows it
     logView.ts            text form of the log, pure; logModal.ts shows it with a copy button
     emojiModal.ts         emoji picker ("Set page emoji")
-    renameModal.ts        name prompt ("Rename page")
+    renameModal.ts        name prompt ("Rename page", "Create sub-page")
     emojiTitles.ts        page emoji in front of note titles (display only)
     propertyLabels.ts     readable labels / hiding of the nc_* properties (display only)
   util/
@@ -502,8 +503,8 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Status bar (desktop) | `NC –` (not synced yet) · `NC ⟳` · `NC ✓ 12:50` · `NC ⚠︎ 2` · `NC ✕` (failed). Click opens the conflicts if there are any, otherwise syncs now |
 | Ribbon icon | "Sync with Nextcloud Collectives" (all platforms) |
 | Notices | a manual run always shows a result notice; automatic runs only for warnings and errors (`src/ui/syncNotices.ts`); the same automatic notice is not repeated |
-| Commands | Sync now · Sync current page · Open current page in Collectives · Show conflicts · Show log · Set page emoji · Rename page |
-| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Open current page in Collectives" (only for notes linked to a known page), "Set page emoji…", "Rename page…" for synced notes |
+| Commands | Sync now · Sync current page · Open current page in Collectives · Show conflicts · Show log · Set page emoji · Rename page · Create sub-page |
+| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Open current page in Collectives" (only for notes linked to a known page), "Set page emoji…", "Rename page…" for synced notes; "Create sub-page…" for a page of the sync state |
 | Settings tab | `getSettingDefinitions()` (rows with `render`, searchable in Obsidian ≥ 1.13) and `display()` for older versions, both from the same definitions: Connection (server URL, username, app password, sign in with the browser, test connection), Automatic sync, Behaviour (conflicts, deletions, new folders, attachments, display options), Diagnostics (log, detailed log) |
 
 ### Open current page in Collectives (ONC-88)
@@ -512,6 +513,14 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 - Before the API is called, the normalized server address is compared with the one in the state: a changed address asks for a sync first, a missing app password is reported. A missing page or collective (404) is the same hint as an unknown page; network and other errors are reported on their own (`describeConnectionError`).
 - The current slugs come from `listCollectives` and `getPage` (`src/api/collectivesApi.ts`); nothing is added to the stored state. `collectivesWebUrl` (`src/mapping/links.ts`) builds `{serverUrl}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page (`parentId` 0, collective segment only) and `…/{pageSlug}-{pageId}` otherwise, with `encodeSegment` per path segment. The expected index.php form is documented in `docs/api-notes.md` §14 as not yet verified.
 - The browser call is encapsulated in `main.ts` (`openInBrowser`): `window.open`, and the notice offers the same URL as a clickable link, because a pop-up blocker can swallow the window (like the browser login in `settingsTab.ts`).
+
+### New sub-page
+
+"Create sub-page" (command for the open note; "Create sub-page…" in the file and editor menu for the clicked note or the note of a clicked folder) creates an empty note for a new sub-page and opens it; the next sync uploads it as a page below the page of the note (7.4, "New local file"). The command itself neither syncs nor moves the parent note (`src/mapping/newPage.ts`).
+
+- Only a page of the sync state counts as the parent (the note of a folder stands for its folder; the start page of a collective is allowed): the note must resolve via `nc_page_id` or `localPath` like `SyncController.pageOf`, checked again after the dialog – the path alone is not enough. The menu entry is only offered for such a page; the command says why when there is none.
+- The requested title becomes the file name (`sanitizeName`, a typed `.md` is dropped). Nothing is written for an empty result, for the name of the page's own folder note (`pathKey`, so `a` below `A.md` is refused before `A/` exists), or for a name whose note or folder is already there.
+- The note is created empty over the vault API in the folder of the page, or in a new neighbour folder named like the page for a leaf note (`A.md` → `A/Kind.md`; `A/A.md` and `Handbook/Handbook.md` → `A/Kind.md` and `Handbook/Kind.md`). A vault error (for example a target that appeared meanwhile) is reported and logged.
 
 ### Initial sync
 

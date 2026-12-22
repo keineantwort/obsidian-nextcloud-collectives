@@ -1,0 +1,2 @@
+Private note of the test case ONC-89. It comes from `tests/acceptance/onc-89/vault/Private note.md` and lies in the vault root.
+That is outside the sync area (architecture §6.1: Markdown files directly in the vault root are not synced). No page belongs to this note.

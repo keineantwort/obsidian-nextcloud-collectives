@@ -56,6 +56,7 @@ interface PageMenuHost {
 		runPageFromUi(path: string): Promise<void>;
 		hasKnownPage(path: string): boolean;
 		openPageInCollectives(path: string, open: (url: string) => void): Promise<void>;
+		pageOf(path: string): unknown;
 	} | null;
 }
 
@@ -93,6 +94,7 @@ function setup(files: Record<string, TFile>, active: TFile | null): { host: Page
 		},
 		hasKnownPage: () => false,
 		openPageInCollectives: () => Promise.resolve(),
+		pageOf: (path: string) => (files[path] === undefined ? undefined : { pageId: 1 }),
 	};
 	return { host, calls };
 }
@@ -104,7 +106,7 @@ describe('page context menu', () => {
 
 		host.addPageMenu(menu, note('Coll/A.md'));
 
-		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…']);
+		expect(menu.titles()).toEqual(['Sync current page', 'Set page emoji…', 'Rename page…', 'Create sub-page…']);
 	});
 
 	it('offers no entry for a note outside the sync scope', () => {

@@ -18,6 +18,7 @@ Installiere es aus den Community-Plugins von Obsidian (siehe [Installation](#ins
 
 - Alle Collectives deines Kontos, jedes als Ordner auf oberster Ebene des Vaults.
 - Seiten und ihre Hierarchie: Eine Seite mit Unterseiten ist ein Ordner mit einer gleichnamigen Notiz.
+- Der Befehl **Neue Unterseite anlegen** (auch im Datei- und Editor-Menü) legt eine leere Notiz unterhalb der geöffneten Seite an und öffnet sie; die nächste Synchronisierung legt die Seite in Collectives an.
 - Neue, umbenannte, verschobene und gelöschte Seiten und Collectives in beide Richtungen. Vor dem Löschen auf dem Server fragt das Plugin nach, und gelöschte Seiten kommen in den Collectives-Papierkorb, wo du sie wiederherstellen kannst.
 - Emoji und Tags einer Seite in den Eigenschaften (Frontmatter) der Notiz, in beide Richtungen abgeglichen.
 - Links zwischen Seiten: Wikilinks im Vault, Collectives-Links auf dem Server. Links auf eine Überschrift springen in beiden Apps zur Überschrift.

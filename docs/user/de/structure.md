@@ -22,6 +22,8 @@ Das Plugin gleicht auch die Struktur ab, nicht nur den Text. Jedes Collective is
 
 Eine Seite mit Unterseiten benennst du am einfachsten mit dem Menüeintrag **Seite umbenennen …** (oder dem Befehl **Seite umbenennen**) um: Er benennt Notiz und Ordner zusammen um. Siehe [Befehle und Menüs](commands.md).
 
+Eine Unterseite legst du am einfachsten mit dem Menüeintrag **Neue Unterseite anlegen …** (oder dem Befehl **Neue Unterseite anlegen**) unterhalb einer Seite an: Eine leere Notiz erscheint am richtigen Ort (`A.md` → `A/Kind.md`), und die nächste Synchronisierung macht daraus die Seite unter dieser Elternseite. Der Befehl verschiebt die Notiz der Elternseite nicht; die Ordnerstruktur stellt danach der Sync her, und die Elternseite wird zur Ordnernotiz (`A/A.md`). Siehe [Befehle und Menüs](commands.md).
+
 ## Änderungen auf dem Server
 
 - Eine auf dem Server umbenannte oder verschobene Seite wird im Vault umbenannt bzw. verschoben. Obsidian passt die Links darauf an.
