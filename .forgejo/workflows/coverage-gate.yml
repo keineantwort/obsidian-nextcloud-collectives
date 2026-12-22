@@ -48,9 +48,14 @@ jobs:
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      BASE_ROOT: ${{ runner.temp }}/base
-      CURRENT_ROOT: ${{ runner.temp }}/pr
     steps:
+      - name: Set temporary paths
+        run: |
+          set -eu
+          echo "BASE_ROOT=${RUNNER_TEMP:-/tmp}/base" >> "${GITHUB_ENV}"
+          echo "CURRENT_ROOT=${RUNNER_TEMP:-/tmp}/pr" >> "${GITHUB_ENV}"
+          echo "GATE_TEMP=${RUNNER_TEMP:-/tmp}" >> "${GITHUB_ENV}"
+
       - uses: actions/checkout@v4
         with:
           # The base revision: the fetch and the worktrees start from main's objects, not from the pull
@@ -138,9 +143,9 @@ jobs:
         with:
           name: coverage-gate-measurement
           path: |
-            ${{ runner.temp }}/base-summary.json
-            ${{ runner.temp }}/current-summary.json
-            ${{ runner.temp }}/provenance.json
+            ${{ env.GATE_TEMP }}/base-summary.json
+            ${{ env.GATE_TEMP }}/current-summary.json
+            ${{ env.GATE_TEMP }}/provenance.json
 
   # The decision job holds github.token and runs no pull request code: checkout, git and the decision script of
   # the base revision only. The measurements arrive as artifacts and are treated as untrusted data (PLA-95 H1).
@@ -155,9 +160,14 @@ jobs:
     env:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      BASE_ROOT: ${{ runner.temp }}/base
-      CURRENT_ROOT: ${{ runner.temp }}/pr
     steps:
+      - name: Set temporary paths
+        run: |
+          set -eu
+          echo "BASE_ROOT=${RUNNER_TEMP:-/tmp}/base" >> "${GITHUB_ENV}"
+          echo "CURRENT_ROOT=${RUNNER_TEMP:-/tmp}/pr" >> "${GITHUB_ENV}"
+          echo "GATE_TEMP=${RUNNER_TEMP:-/tmp}" >> "${GITHUB_ENV}"
+
       - uses: actions/checkout@v4
         with:
           # The base revision again: the decision script and the trees the report is checked against come from
@@ -171,7 +181,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: coverage-gate-measurement
-          path: ${{ runner.temp }}/measurement
+          path: ${{ env.GATE_TEMP }}/measurement
 
       # The trees are rebuilt from the same commits without running anything from the pull request: only git
       # places the files the report has to mirror. The tip of main is read again here - a main that moved after
