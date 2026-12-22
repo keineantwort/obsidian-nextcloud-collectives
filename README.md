@@ -26,6 +26,7 @@ Install it from Obsidian's community plugins (see [Installation](#installation))
 - A new page whose server answer was lost does not turn into a duplicate: the next sync links your note to the empty page and uploads its text.
 - Automatic sync: on startup, at an interval, after you stop editing, and when you return to the app on your phone.
 - Runs for a few pages: after pure text edits and with the command **Sync current page**, only the changed pages are sent or updated. Creating, renaming or deleting notes, and **Sync now**, sync the whole vault.
+- **Open current page in Collectives**: the command with the same name opens the page of the open note in your browser; the entry in the context menus does the same for the clicked note. A note without a linked page gets a hint.
 - Sign-in with the browser (Nextcloud Login Flow) or with an app password. Your main password is never needed.
 - User interface in English and German.
 

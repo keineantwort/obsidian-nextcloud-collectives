@@ -502,9 +502,16 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Status bar (desktop) | `NC –` (not synced yet) · `NC ⟳` · `NC ✓ 12:50` · `NC ⚠︎ 2` · `NC ✕` (failed). Click opens the conflicts if there are any, otherwise syncs now |
 | Ribbon icon | "Sync with Nextcloud Collectives" (all platforms) |
 | Notices | a manual run always shows a result notice; automatic runs only for warnings and errors (`src/ui/syncNotices.ts`); the same automatic notice is not repeated |
-| Commands | Sync now · Sync current page · Show conflicts · Show log · Set page emoji · Rename page |
-| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Set page emoji…", "Rename page…" for synced notes |
+| Commands | Sync now · Sync current page · Open current page in Collectives · Show conflicts · Show log · Set page emoji · Rename page |
+| File and editor menu | "Sync current page" (the clicked note, or the note of a clicked folder, even with another note open; the same scoped run as the command), "Open current page in Collectives" (only for notes linked to a known page), "Set page emoji…", "Rename page…" for synced notes |
 | Settings tab | `getSettingDefinitions()` (rows with `render`, searchable in Obsidian ≥ 1.13) and `display()` for older versions, both from the same definitions: Connection (server URL, username, app password, sign in with the browser, test connection), Automatic sync, Behaviour (conflicts, deletions, new folders, attachments, display options), Diagnostics (log, detailed log) |
+
+### Open current page in Collectives (ONC-88)
+
+- Target: only the page a note is linked to by its `nc_page_id`, looked up in the sync state (`SyncController.knownPage`; no path fallback like `pageOf`). The command stays callable for the active note without a valid target and shows a hint; the menu entry appears only for notes with a known page. A page with an open conflict is opened as well, and the command neither starts a sync nor changes any state.
+- Before the API is called, the normalized server address is compared with the one in the state: a changed address asks for a sync first, a missing app password is reported. A missing page or collective (404) is the same hint as an unknown page; network and other errors are reported on their own (`describeConnectionError`).
+- The current slugs come from `listCollectives` and `getPage` (`src/api/collectivesApi.ts`); nothing is added to the stored state. `collectivesWebUrl` (`src/mapping/links.ts`) builds `{serverUrl}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page (`parentId` 0, collective segment only) and `…/{pageSlug}-{pageId}` otherwise, with `encodeSegment` per path segment. The expected index.php form is documented in `docs/api-notes.md` §14 as not yet verified.
+- The browser call is encapsulated in `main.ts` (`openInBrowser`): `window.open`, and the notice offers the same URL as a clickable link, because a pop-up blocker can swallow the window (like the browser login in `settingsTab.ts`).
 
 ### Initial sync
 

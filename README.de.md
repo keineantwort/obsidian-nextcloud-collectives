@@ -26,6 +26,7 @@ Installiere es aus den Community-Plugins von Obsidian (siehe [Installation](#ins
 - Eine neue Seite, deren Server-Antwort verloren ging, wird kein Duplikat: die nächste Synchronisierung verknüpft deine Notiz mit der leeren Seite und lädt ihren Text hoch.
 - Automatische Synchronisierung: beim Start, im Intervall, nachdem du aufgehört hast zu schreiben, und wenn du auf dem Handy zur App zurückkehrst.
 - Läufe für wenige Seiten: nach reinen Textänderungen und mit dem Befehl **Aktuelle Seite synchronisieren** werden nur die geänderten Seiten gesendet oder aktualisiert. Anlegen, Umbenennen und Löschen von Notizen sowie **Jetzt synchronisieren** synchronisieren den ganzen Vault.
+- **Aktuelle Seite in Collectives öffnen**: der gleichnamige Befehl öffnet die Seite der geöffneten Notiz im Browser; der Eintrag in den Kontextmenüs tut dasselbe für die angeklickte Notiz. Eine Notiz ohne verknüpfte Seite bekommt einen Hinweis.
 - Anmeldung im Browser (Nextcloud Login Flow) oder mit App-Passwort. Dein Hauptpasswort wird nie gebraucht.
 - Oberfläche auf Deutsch und Englisch.
 

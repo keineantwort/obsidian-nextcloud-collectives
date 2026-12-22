@@ -262,3 +262,20 @@ Limits of this verification:
   established; that is why the mapping is only applied where the exact and a separator- and case-insensitive reading give
   the same destination ([ADR 0036](adr/0036-heading-anchor-mapping.md)). A heading text a wikilink cannot spell (a `|`
   separates the alias) is not mapped at all: its anchor stays as it is.
+
+## 14. Browser URL of "Open current page in Collectives" (ONC-88)
+
+**Not yet verified.** The expected form below comes from code reading; the live check runs over the integration test in
+`integration.yml` and the acceptance on the PR preview, and its result is recorded here before the merge.
+
+- The command builds `{origin}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page
+  of a collective (`parentId` 0) and `…/{pageSlug}-{pageId}` for every other page (`collectivesWebUrl` in
+  `src/mapping/links.ts`), with the server sub-path exactly once and every path segment percent-encoded (`encodeSegment`).
+- **The `/index.php/` form is the expectation and is not confirmed.** It is the form the link picker writes (§7). In the
+  browser check of §9, clicked links of that form failed ("Collective not found") while `/apps/collectives/…` worked –
+  presumably when pretty URLs are active. A page opened from the plugin is not a clicked link in Text, so the form is
+  expected to work; it has to be confirmed at the preview server and is then documented here.
+- The slugs in the URL come from `listCollectives` (collective) and `getPage` (page) at the moment of the call and are used
+  as the server sends them. Whether a server keeps slugs that the form `{slug}-{id}` cannot carry is unverified.
+- For the landing page the URL ends at the collective segment; that this is the collective's start page in the web app is
+  also part of the not yet verified expectation.

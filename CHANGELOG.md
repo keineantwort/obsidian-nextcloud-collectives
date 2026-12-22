@@ -2,6 +2,12 @@
 
 The changes that matter to users, newest first. The section of a version becomes the description of its release on Forgejo and GitHub (`scripts/release-notes.mjs`); `npm run release:check` fails without it ([docs/release.md](docs/release.md)).
 
+## Unreleased
+
+### Added
+
+- The command "Open current page in Collectives" opens the page of the open note in your browser. You find it in the command palette and in the file and editor context menus of a note that is linked to a page. The start page of a collective opens the start page of that collective. A note without a linked page, a missing app password, a changed server address or an unreachable server get a hint instead of a wrong page; the command syncs nothing and changes nothing in the vault or on the server.
+
 ## 0.4.0 – 2026-12-20
 
 ### Added
