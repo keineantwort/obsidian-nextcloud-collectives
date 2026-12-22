@@ -8,7 +8,7 @@ import { obsidianRequest } from './api/obsidianRequest';
 import type { WebdavClient } from './api/webdavClient';
 import { versionStatus, type ServerVersion } from './api/versionCheck';
 import type { Translator } from './i18n';
-import { toRemote } from './mapping/frontmatter';
+import { readPageId, toRemote } from './mapping/frontmatter';
 import type { PageId } from './api/types';
 import { collectivesWebUrl } from './mapping/links';
 import type { LinkContext, LinkIndex } from './mapping/links';
@@ -156,6 +156,8 @@ export class SyncController {
 	private lastState: SyncState | null = null;
 	/** Page index of the last sync pass: conflict texts and hashes convert links like the sync (architecture §9). */
 	private lastLinks: LinkIndex | null = null;
+	/** pathKey → the nc_page_id the last sync read from that file's text, with the mtime it read it at. */
+	private lastFileIds = new Map<string, { pageId: PageId; mtime: number }>();
 
 	constructor(private readonly host: ControllerHost) {}
 
@@ -196,7 +198,7 @@ export class SyncController {
 	 */
 	async openPageInCollectives(path: string, open: (url: string) => void): Promise<void> {
 		const { t, log } = this.host;
-		const page = this.knownPage(path);
+		const page = await this.fileKnownPage(path);
 		if (page === undefined) {
 			showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
 			return;
@@ -370,6 +372,9 @@ export class SyncController {
 				onServerVersion: (version) => { this.noteServerVersion(version); },
 				onLinks: (links) => {
 					this.lastLinks = links;
+				},
+				onLocalIds: (ids) => {
+					this.lastFileIds = new Map(ids);
 				},
 				// An automatic run never opens a dialog: it cancels the initial sync and defers all questions.
 				confirmInitialSync: () => (manual ? ask(() => confirmInitialSync(app, t)) : Promise.resolve(false)),
@@ -608,14 +613,39 @@ export class SyncController {
 	}
 
 	/**
-	 * The state page a note is linked to by its nc_page_id: the only target of "Open current page in Collectives", without
-	 * the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note opens nothing.
+	 * The state page a note is linked to by its nc_page_id: the target of the "Open current page in Collectives" menu
+	 * entry, without the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note gets
+	 * none. The id must belong to the current document: the metadata cache first, and where it has nothing (not indexed
+	 * yet) the id the last sync read from this file's text there – only while the file is still that of that reading
+	 * (its mtime). An indexed note without a usable id, a missing file, a change or a replacement never falls back to
+	 * an older id (PLA-100: no path substitution).
 	 */
 	private knownPage(path: string): PageState | undefined {
 		const pages = this.lastState?.pages;
 		if (pages === undefined) return undefined;
-		const pageId = createObsidianVault(this.host.app).cachedPageId(path);
-		return pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
+		const vault = createObsidianVault(this.host.app);
+		const cached = vault.cachedPageId(path);
+		if (cached !== undefined) return cached === null ? undefined : pages[String(cached)];
+		const evidence = this.lastFileIds.get(pathKey(path));
+		if (evidence === undefined || vault.mtime(path) !== evidence.mtime) return undefined;
+		return pages[String(evidence.pageId)];
+	}
+
+	/**
+	 * The state page of a note for the open command: the nc_page_id of the current document, read from its actual
+	 * frontmatter through the vault. The cache alone is no proof here – it can still carry an id the file no longer has.
+	 */
+	private async fileKnownPage(path: string): Promise<PageState | undefined> {
+		const pages = this.lastState?.pages;
+		if (pages === undefined) return undefined;
+		let text: string;
+		try {
+			text = await createObsidianVault(this.host.app).read(path);
+		} catch {
+			return undefined;
+		}
+		const pageId = readPageId(text);
+		return pageId === null ? undefined : pages[String(pageId)];
 	}
 
 	private linkContext(pageId: PageId): LinkContext | undefined {
