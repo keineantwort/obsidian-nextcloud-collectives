@@ -175,6 +175,13 @@ describe('attachmentRefs and embeddedFiles', () => {
 		const found = embeddedFiles('![[Pasted image 1.png]] ![](Pasted%20image%201.png) ![[Coll/_attachments/Start/neu.png]] ![[Notiz]]\n', ctx);
 		expect([...found]).toEqual([['Pasted image 1.png', 'Coll/Pasted image 1.png'], ['neu.png', null]]);
 	});
+
+	it('does not treat a plain wikilink or Markdown link to an attachment as an embed', () => {
+		const files = [{ path: 'Coll/Pasted image 1.png', size: 5 }];
+		const ctx = { index: linkIndex(attachmentIndex(files)), sourceId: PAGE };
+		const found = embeddedFiles('[[Pasted image 1.png]] und [Pasted image 1.png](Pasted%20image%201.png)\n', ctx);
+		expect([...found]).toEqual([]);
+	});
 });
 
 describe('attachment scope (security)', () => {
