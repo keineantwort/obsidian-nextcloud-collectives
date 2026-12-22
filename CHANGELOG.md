@@ -2,16 +2,21 @@
 
 The changes that matter to users, newest first. The section of a version becomes the description of its release on Forgejo and GitHub (`scripts/release-notes.mjs`); `npm run release:check` fails without it ([docs/release.md](docs/release.md)).
 
-## 0.4.0 – 2026-12-20
+## Unreleased
 
 ### Added
 
 - The command "Sync current page" syncs just the note you are working on. You find it in the command palette and in the file and editor context menus of the note. A note that is not linked to a page yet points to "Sync now", an open conflict points to "Show conflicts".
-- If the attachment on the server changes again while a conflict is still open, the plugin updates the existing conflict copy instead of creating one more copy per sync. A read error on the copy creates a new copy instead of stopping the run.
 
 ### Changed
 
 - After text edits, an automatic sync runs only for the pages you changed, instead of the whole vault. Creating, renaming or deleting a note still triggers a sync of the whole vault. When one of the changed pages needs more than a content change, the whole vault is synced right afterwards, so nothing is lost.
+
+## 0.4.0 – 2026-12-20
+
+### Added
+
+- If the attachment on the server changes again while a conflict is still open, the plugin updates the existing conflict copy instead of creating one more copy per sync. A read error on the copy creates a new copy instead of stopping the run.
 
 ### Fixed
 
