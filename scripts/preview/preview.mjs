@@ -25,8 +25,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, mayComment, orphanedPreviews, previewComments,
-	parseEnv, prFromProjectName, previewPorts, projectName, renderComment, summaryText,
+	CI_CONTEXT, COMMENT_MARKER, PLUGIN_FILES, changedCases, ciState, collectivePages, mayComment, orphanedPreviews,
+	parseEnv, prFromProjectName, previewComments, previewPorts, projectName, renderComment, summaryText,
 } from './lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
