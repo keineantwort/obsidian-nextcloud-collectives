@@ -2,6 +2,12 @@
 
 The changes that matter to users, newest first. The section of a version becomes the description of its release on Forgejo and GitHub (`scripts/release-notes.mjs`); `npm run release:check` fails without it ([docs/release.md](docs/release.md)).
 
+## Unreleased
+
+### Added
+
+- The command "Create sub-page" (command palette, file and editor context menus of a page) adds an empty note below the page and opens it. The next sync creates the sub-page in Collectives below that parent. The dialog refuses an empty title, the name of the folder note of the page, and names where a note or folder is already there.
+
 ## 0.4.0 – 2026-12-20
 
 ### Added
