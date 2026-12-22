@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types (a CI script)
-import { COMMENT_MARKER as RAW_MARKER, EXCEPTION_MARKER as RAW_EXCEPTION_MARKER, GROUPS as RAW_GROUPS, aggregate as RAW_AGGREGATE, buildComment as RAW_BUILD, evaluate as RAW_EVALUATE, globMatcher as RAW_MATCHER, measurementTool as RAW_TOOL, parseExceptionComments as RAW_PARSE, reportPath as RAW_PATH, treeGroupFiles as RAW_TREE } from '../../scripts/ci/coverage-gate.mjs';
+import { COMMENT_MARKER as RAW_MARKER, EXCEPTION_MARKER as RAW_EXCEPTION_MARKER, GROUPS as RAW_GROUPS, aggregate as RAW_AGGREGATE, buildComment as RAW_BUILD, coverageConfigBlock as RAW_CONFIG, evaluate as RAW_EVALUATE, globMatcher as RAW_MATCHER, measurementTool as RAW_TOOL, parseExceptionComments as RAW_PARSE, reportPath as RAW_PATH, treeGroupFiles as RAW_TREE, treeSrcFiles as RAW_SRC } from '../../scripts/ci/coverage-gate.mjs';
 
 type Group = { id: string; label: string; glob: string };
 type Counts = { covered: number; total: number; present: Set<string>; uncounted: number };
@@ -17,6 +17,7 @@ type Input = {
 	current: Record<string, unknown> | null;
 	baseRoot: string;
 	currentRoot: string;
+	currentMain: string;
 	baseTool: string | null;
 	currentTool: string | null;
 	comments: Comment[] | null;
@@ -35,6 +36,8 @@ const measurementTool = RAW_TOOL as (root: string) => string | null;
 const parseExceptionComments = RAW_PARSE as (comments: Comment[]) => { accepted: ExceptionRecord[]; rejected: { id: number | null; reason: string }[] };
 const reportPath = RAW_PATH as (path: string) => string;
 const treeGroupFiles = RAW_TREE as (root: string, group: Group) => string[];
+const treeSrcFiles = RAW_SRC as (root: string) => string[];
+const coverageConfigBlock = RAW_CONFIG as (text: string) => string | null;
 
 const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
@@ -42,16 +45,21 @@ const STALE = 'c'.repeat(40);
 const MEASURED = 'd'.repeat(40);
 const TOOL = 'vitest 4.1.12 + @vitest/coverage-v8 4.1.12';
 
-/** A summary whose group counters are exact; every group file of the tree is listed (report completeness). */
+/** A summary whose group counters are exact; every src file of the tree is listed (report completeness). */
 const summary = (totals: Record<string, [number, number]>): Record<string, unknown> => {
 	const json: Record<string, unknown> = { total: {} };
+	const inGroup = new Set<string>();
 	for (const group of GROUPS) {
 		const [covered, total] = totals[group.id] ?? [0, 0];
 		const files = treeGroupFiles('.', group);
 		expect(files.length, `the tree must have files of the group ${group.id}`).toBeGreaterThan(0);
 		files.forEach((file, index) => {
 			json[file] = { lines: { covered: index === 0 ? covered : 0, total: index === 0 ? total : 0 } };
+			inGroup.add(file);
 		});
+	}
+	for (const file of treeSrcFiles('.')) {
+		if (!inGroup.has(file)) json[file] = { lines: { covered: 0, total: 0 } };
 	}
 	return json;
 };
@@ -62,6 +70,7 @@ const defaults = (): Input => ({
 	baseSha: BASE,
 	baseCommit: BASE,
 	currentCommit: MEASURED,
+	currentMain: BASE,
 	base: summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] }),
 	current: summary({ planner: [569, 577], mapping: [601, 604], http: [93, 93] }),
 	baseRoot: '.',
@@ -295,10 +304,12 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		expect(verdict({ currentTool: null }).problems.join('\n')).toContain('merge state tree has no vitest coverage tooling');
 	});
 
-	it('blocks unclear identity and a baseline that was not measured on the base', () => {
+	it('blocks unclear identity and a measurement that is not against the current tip of main', () => {
 		expect(verdict({ headSha: 'deadbeef' }).ok).toBe(false);
 		expect(verdict({ currentCommit: 'not-a-sha' }).problems.join('\n')).toContain('measured merge state has no commit id');
-		expect(verdict({ baseCommit: 'e'.repeat(40) }).problems.join('\n')).toContain('not on the pull request base');
+		expect(verdict({ baseCommit: 'e'.repeat(40) }).problems.join('\n')).toContain('tip of main');
+		expect(verdict({ currentMain: 'a'.repeat(40) }).problems.join('\n')).toContain('tip of main moved after the measurement');
+		expect(verdict({ currentMain: undefined as unknown as string }).problems.join('\n')).toContain('no current tip of main');
 		expect(verdict({ pr: Number.NaN }).ok).toBe(false);
 	});
 
@@ -343,6 +354,62 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		const result = verdict({ current: empty });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join('\n')).toContain('a group without lines is no measurement');
+	});
+});
+
+describe('the trust basis of the measurement (PLA-94 W2, PLA-95 M1/M2)', () => {
+	it('blocks a report that names one group path twice (ambiguous identity)', () => {
+		// src/src/sync/planner.ts normalizes onto the same group path as the real file: the counters of both
+		// entries would add up and shift the quotient (PLA-94 W2).
+		const doubled = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
+		doubled['src/src/sync/planner.ts'] = { lines: { covered: 5, total: 5 } };
+		const result = verdict({ current: doubled });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('more than once (ambiguous identity)');
+	});
+
+	it('blocks impossible line counters', () => {
+		const inflated = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
+		const file = treeGroupFiles('.', GROUPS[0])[0];
+		inflated[file] = { lines: { covered: 9, total: 3 } };
+		const result = verdict({ current: inflated });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('impossible line counters');
+	});
+
+	it('blocks a merge state that measures with another vitest coverage configuration', () => {
+		// The reporter, the include list and the provider decide what the summary can even say (PLA-95 M1).
+		const result = verdict({ currentRoot: 'tests/fixtures/gate-config-changed' });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('vitest coverage configuration of the merge state differs');
+	});
+
+	it('blocks a merge state that measures with other tooling than the baseline', () => {
+		const result = verdict({ currentTool: 'vitest 5 + @vitest/coverage-v8 5' });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('other tooling than the baseline');
+	});
+
+	it('binds the exception to the measured baseline, not to the event base', () => {
+		// Martin copies the measured baseline out of the verdict comment; a moved base discards the exception.
+		const moved = 'e'.repeat(40);
+		const result = verdict({
+			baseCommit: moved,
+			currentMain: moved,
+			current: summary({ planner: [567, 577], mapping: [601, 604], http: [93, 93] }),
+			comments: [exception({ base: BASE })],
+		});
+		expect(result.ok).toBe(false);
+		expect(result.exceptions.rejected[0].reason).toContain('this run measured');
+	});
+
+	it('reads the vitest coverage block of a config and ignores comments and spacing', () => {
+		const block = coverageConfigBlock('export default { test: { coverage: { provider: "v8", include: ["src/**"] } } };');
+		expect(block).toBe('{provider:"v8",include:["src/**"]}');
+		expect(coverageConfigBlock('export default { test: { include: [] } };')).toBeNull();
+		expect(coverageConfigBlock('test: {\n\t\tcoverage: { provider: "v8" }, // the reporter\n\t}')).toBe(
+			coverageConfigBlock('test: { coverage: {provider:\'v8\'} }'),
+		);
 	});
 });
 

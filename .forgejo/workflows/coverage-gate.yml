@@ -1,43 +1,60 @@
 name: Coverage gate
 
-# The mandatory coverage gate of ONC-38 on every pull request against main (docs/architecture.md §13, "Coverage
-# regression gate"): per module group the exact line counters of the vitest coverage-summary.json are compared
-# between the current main (baseline) and the expected merge state of the pull request, both measured with the
-# same procedure. A regression over 0.5 percentage points unrounded blocks, 90 % lines per group stay mandatory,
-# every regression shows up in one gate comment per pull request (marker <!-- coverage-gate -->), updated on every
-# run. Valid exception: a comment from martin with <!-- coverage-gate:exception -->, bound to this pull request,
-# head, base, group and a maximum regression (scripts/ci/coverage-gate.mjs).
+# The mandatory coverage gate of ONC-38 on every pull request against the default branch (docs/architecture.md
+# §13, "Coverage regression gate"): per module group the exact line counters of the vitest coverage-summary.json
+# are compared between the current main (baseline) and the expected merge state of the pull request, both
+# measured with the same procedure. A regression over 0.5 percentage points unrounded blocks, 90 % lines per
+# group stay mandatory, every regression shows up in one gate comment per pull request (marker
+# <!-- coverage-gate -->), updated on every run. Valid exception: a comment from martin with the exception
+# marker of §13, bound to this pull request, head, the measured baseline, group and a maximum regression
+# (scripts/ci/coverage-gate.mjs).
 #
-# Security (PLA-67 H1 token pattern, architecture review PLA-96):
-# - pull_request_target: Forgejo always takes the workflow of the target branch, so the pull request cannot change
-#   how the gate behaves or invent its status; the checkout is the base revision (ref: base.sha).
-# - No secrets at all. github.token exists only in the two API step environments; no step that runs pull request
-#   code or the decision script carries the token, and no credential stays in the git configuration.
-# - The checkout is fetched and examined after the measurement steps write nothing of their own, and the comment
-#   data is fetched after the measurement, so pull request code cannot leave data in between.
+# Security (PLA-67 H1 token pattern, architecture review PLA-96, reviews PLA-94/PLA-95):
+# - Two jobs: `measure` runs pull request code and never sees a token; `check` holds `github.token` and runs no
+#   pull request code at all. A surviving process of the measurement cannot reach a write token (PLA-95 H1).
+# - pull_request_target: Forgejo always takes the workflow of the target branch, so the pull request cannot
+#   change how the gate behaves or invent its status; the checkout is the base revision (ref: base.sha).
+# - The measurement is pinned: the literal vitest command of this workflow (from main) in both worktrees,
+#   `npm ci --ignore-scripts`, the tooling directories of baseline and merge state must be identical and the
+#   vitest coverage configuration must be the same on both sides (PLA-95 M1, PLA-94 W2).
+# - github.token exists only in the two API step environments of `check`; it travels in a curl config file, not
+#   on a command line, and no credential stays in the git configuration (persist-credentials: false).
+# - The decision script is the copy of the base checkout and receives the measurements as files; a report that
+#   is not an image of the tree's src/, names one path twice or carries impossible counters blocks
+#   (scripts/ci/coverage-gate.mjs).
 # - No paths filter (ADR 0029): the required check reports on every pull request, a missing check blocks.
-# - Only pull requests from this repository (same as pr-release-label.yml and preview.yml).
+# - Only pull requests from this repository against the default branch (same as pr-release-label.yml).
+# - Re-evaluation (PLA-94 W1): the exception comment is data, not a trigger. The gate also runs on `labeled`
+#   and `unlabeled` (the re-evaluation pattern of pr-release-label.yml, ADR 0039), so after posting an
+#   exception a label change, a re-run or a reopen re-evaluates it under the same check name.
 #
-# The check needs a required status check in the branch protection of main (owner); the exact name falls out of
-# the first real run ("Coverage gate / check (pull_request_target)").
+# The check needs a required status check in the branch protection of the default branch (owner); the exact
+# name falls out of the first real run ("Coverage gate / check (pull_request_target)").
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
-  check:
+  measure:
     # Only pull requests from this repository: a fork cannot turn the required check green, and no code outside
-    # the repository runs on this runner.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # the repository runs on this runner. Only against the default branch: that is the branch the gate rules.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ubuntu-latest
     # Node comes with the image, so no download per run (as in ci.yml).
     container: node:24-bookworm
+    permissions:
+      contents: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_ROOT: ${{ runner.temp }}/base
+      CURRENT_ROOT: ${{ runner.temp }}/pr
     steps:
       - uses: actions/checkout@v4
         with:
-          # The base revision: gate script, npm command and vitest config of the baseline are main's, not the
-          # pull request's. fetch-depth 0 also delivers the head commit of the same-repository pull request.
+          # The base revision: the fetch and the worktrees start from main's objects, not from the pull
+          # request. fetch-depth 0 also delivers the head commit of the same-repository pull request.
           ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
@@ -49,87 +66,215 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
 
-      # Two detached worktrees: the current main and the expected merge state (base merged with the head). A
-      # merge conflict ends the run, so a pull request whose merge state cannot be built blocks. No token here.
+      # Two detached worktrees: the current main (fetched fresh, the baseline the verdict talks about) and the
+      # expected merge state (that main merged with the head). A merge conflict ends the run, so a pull request
+      # whose merge state cannot be built blocks. No token in this job at all.
       - name: Prepare the baseline and the merge state
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          set -eu
           if [ ! -f scripts/ci/coverage-gate.mjs ]; then
             echo "scripts/ci/coverage-gate.mjs is missing on the base branch; the gate cannot decide (fail-closed)."
             exit 1
           fi
-          git worktree add --detach "${RUNNER_TEMP:-/tmp}/base" "${BASE_SHA}"
-          git worktree add --detach "${RUNNER_TEMP:-/tmp}/pr" "${BASE_SHA}"
+          git fetch --no-tags origin "+refs/heads/*:refs/remotes/origin/*"
+          BASE_COMMIT=$(git rev-parse origin/main)
+          echo "Measured baseline is ${BASE_COMMIT}; the event base was ${BASE_SHA}."
+          git worktree add --detach "${BASE_ROOT}" "${BASE_COMMIT}"
+          git worktree add --detach "${CURRENT_ROOT}" "${BASE_COMMIT}"
           git -c user.name=coverage-gate -c user.email=coverage-gate@localhost \
-            -C "${RUNNER_TEMP:-/tmp}/pr" merge --no-edit "${HEAD_SHA}"
+            -C "${CURRENT_ROOT}" merge --no-edit "${HEAD_SHA}"
 
-      # Unprivileged measurement of the baseline: npm ci and the coverage command of the current main, exactly
-      # the procedure and the same command as in the ci.yml unit step. Pull request code has not run yet, so
-      # only this step produces the baseline data.
+      # Unprivileged measurement of the baseline: npm ci without lifecycle scripts and the pinned vitest
+      # command, identical on both sides. Pull request code has not run yet, so only this step produces the
+      # baseline data.
       - name: Measure the current main baseline
         run: |
-          cd "${RUNNER_TEMP:-/tmp}/base"
-          npm ci --prefer-offline --no-audit --no-fund
-          npm run test:coverage
+          set -eu
+          cd "${BASE_ROOT}"
+          npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+          node_modules/.bin/vitest run --config vitest.config.ts --coverage
           cp coverage/coverage-summary.json "${RUNNER_TEMP:-/tmp}/base-summary.json"
 
-      # Unprivileged measurement of the merge state: the pull request's tests, transfer, config and lockfile run
-      # here (their coverage is the metric). Same image, same npm ci, same command, same reporter as the baseline.
-      # Without token, without secret: nothing this code could read carries weight of the gate.
+      # Unprivileged measurement of the merge state: the pull request's tests, transfer and lockfile run here
+      # (their coverage is the metric). Same image, same npm ci, the same pinned command, the same reporter as
+      # the baseline. The decision later refuses a differing vitest coverage configuration (PLA-95 M1).
       - name: Measure the merge state of the pull request
         run: |
-          cd "${RUNNER_TEMP:-/tmp}/pr"
-          npm ci --prefer-offline --no-audit --no-fund
-          npm run test:coverage
+          set -eu
+          cd "${CURRENT_ROOT}"
+          npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
+          node_modules/.bin/vitest run --config vitest.config.ts --coverage
           cp coverage/coverage-summary.json "${RUNNER_TEMP:-/tmp}/current-summary.json"
 
+      # The tooling decides what the summary can say: baseline and merge state must measure with identical
+      # tooling directories (versions and contents), otherwise the comparison has no trust basis and this step
+      # fails. The provenance file records which commits were measured and with which tooling.
+      - name: Verify the measurement tooling
+        run: |
+          set -eu
+          for pkg in vitest vite @vitest/coverage-v8; do
+            diff -rq "${BASE_ROOT}/node_modules/${pkg}" "${CURRENT_ROOT}/node_modules/${pkg}"
+          done
+          BASE_COMMIT=$(git -C "${BASE_ROOT}" rev-parse HEAD)
+          CURRENT_COMMIT=$(git -C "${CURRENT_ROOT}" rev-parse HEAD)
+          node -e '
+            const fs = require("node:fs");
+            const tool = (root) => {
+              const version = (p) => JSON.parse(fs.readFileSync(`${root}/${p}`, "utf8")).version;
+              return `vitest ${version("node_modules/vitest/package.json")} + @vitest/coverage-v8 ${version("node_modules/@vitest/coverage-v8/package.json")}`;
+            };
+            const [baseRoot, currentRoot, head, eventBase, measuredBase, measuredCurrent, out] = process.argv.slice(1);
+            fs.writeFileSync(out, `${JSON.stringify({
+              headSha: head,
+              eventBaseSha: eventBase,
+              measuredBase,
+              measuredCurrent,
+              toolingBase: tool(baseRoot),
+              toolingCurrent: tool(currentRoot),
+            })}\n`);
+          ' "${BASE_ROOT}" "${CURRENT_ROOT}" "${HEAD_SHA}" "${BASE_SHA}" "${BASE_COMMIT}" "${CURRENT_COMMIT}" "${RUNNER_TEMP:-/tmp}/provenance.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-gate-measurement
+          path: |
+            ${{ runner.temp }}/base-summary.json
+            ${{ runner.temp }}/current-summary.json
+            ${{ runner.temp }}/provenance.json
+
+  # The decision job holds github.token and runs no pull request code: checkout, git and the decision script of
+  # the base revision only. The measurements arrive as artifacts and are treated as untrusted data (PLA-95 H1).
+  check:
+    needs: measure
+    if: always() && needs.measure.result != 'skipped'
+    runs-on: ubuntu-latest
+    container: node:24-bookworm
+    permissions:
+      contents: read
+      issues: write
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BASE_ROOT: ${{ runner.temp }}/base
+      CURRENT_ROOT: ${{ runner.temp }}/pr
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The base revision again: the decision script and the trees the report is checked against come from
+          # main's revision, not from the pull request.
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download the measurement
+        if: needs.measure.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-gate-measurement
+          path: ${{ runner.temp }}/measurement
+
+      # The trees are rebuilt from the same commits without running anything from the pull request: only git
+      # places the files the report has to mirror. The tip of main is read again here - a main that moved after
+      # the measurement removes the trust basis and the evaluation blocks (PLA-95 M2).
+      - name: Rebuild the measured trees
+        run: |
+          set -eu
+          git fetch --no-tags origin "+refs/heads/*:refs/remotes/origin/*"
+          CURRENT_MAIN=$(git rev-parse origin/main)
+          MEASURED_BASE=""
+          MEASURED_CURRENT=""
+          TOOLING_BASE=""
+          TOOLING_CURRENT=""
+          PROVENANCE="${RUNNER_TEMP:-/tmp}/measurement/provenance.json"
+          if [ -f "${PROVENANCE}" ]; then
+            MEASURED_BASE=$(node -p 'const p=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));p.measuredBase||""' "${PROVENANCE}")
+            MEASURED_CURRENT=$(node -p 'const p=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));p.measuredCurrent||""' "${PROVENANCE}")
+            TOOLING_BASE=$(node -p 'const p=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));p.toolingBase||""' "${PROVENANCE}")
+            TOOLING_CURRENT=$(node -p 'const p=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8"));p.toolingCurrent||""' "${PROVENANCE}")
+          fi
+          TREE_BASE="${MEASURED_BASE:-${BASE_SHA}}"
+          git worktree add --detach "${BASE_ROOT}" "${TREE_BASE}"
+          git worktree add --detach "${CURRENT_ROOT}" "${TREE_BASE}"
+          if ! git -c user.name=coverage-gate -c user.email=coverage-gate@localhost \
+            -C "${CURRENT_ROOT}" merge --no-edit "${HEAD_SHA}"; then
+            echo "the expected merge state cannot be built here; the evaluation decides fail-closed"
+          else
+            git -C "${CURRENT_ROOT}" merge-base --is-ancestor "${HEAD_SHA}" HEAD
+            git -C "${CURRENT_ROOT}" merge-base --is-ancestor "${TREE_BASE}" HEAD
+          fi
+          {
+            echo "CURRENT_MAIN=${CURRENT_MAIN}"
+            echo "MEASURED_BASE=${MEASURED_BASE}"
+            echo "MEASURED_CURRENT=${MEASURED_CURRENT}"
+            echo "TOOLING_BASE=${TOOLING_BASE}"
+            echo "TOOLING_CURRENT=${TOOLING_CURRENT}"
+          } >> "${GITHUB_ENV}"
+
       # Only this step carries github.token (and it runs no pull request code): the exception check needs the
-      # pull request comments, read after the measurement so that no measurement step could leave data behind.
+      # pull request comments. They are read after the measurement with pagination (the newest page would be
+      # missing past 100 comments), and the token travels in a curl config file, never on a command line.
       - name: Read the pull request comments
         env:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           TOKEN: ${{ github.token }}
         run: |
-          curl -sS --fail-with-body -H "Authorization: token ${TOKEN}" \
-            "${API}/issues/${PR}/comments?per_page=100" > "${RUNNER_TEMP:-/tmp}/pr-comments.json"
+          set -eu
+          printf 'header = "Authorization: token %s"\n' "${TOKEN}" > "${RUNNER_TEMP:-/tmp}/curl.conf"
+          chmod 600 "${RUNNER_TEMP:-/tmp}/curl.conf"
+          : > "${RUNNER_TEMP:-/tmp}/pr-comments.pages.jsonl"
+          PAGE=1
+          while :; do
+            curl --config "${RUNNER_TEMP:-/tmp}/curl.conf" -sS --fail-with-body \
+              "${API}/issues/${PR}/comments?per_page=50&page=${PAGE}" > "${RUNNER_TEMP:-/tmp}/pr-comments.page.json"
+            COUNT=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).length' "${RUNNER_TEMP:-/tmp}/pr-comments.page.json")
+            cat "${RUNNER_TEMP:-/tmp}/pr-comments.page.json" >> "${RUNNER_TEMP:-/tmp}/pr-comments.pages.jsonl"
+            if [ "${COUNT}" -lt 50 ]; then
+              break
+            fi
+            PAGE=$((PAGE + 1))
+            if [ "${PAGE}" -gt 20 ]; then
+              echo "more than 1000 pull request comments; the exception cannot be verified (fail-closed)"
+              exit 1
+            fi
+          done
+          node -e '
+            const fs = require("node:fs");
+            const pages = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).flatMap((line) => JSON.parse(line));
+            fs.writeFileSync(process.argv[2], JSON.stringify(pages));
+          ' "${RUNNER_TEMP:-/tmp}/pr-comments.pages.jsonl" "${RUNNER_TEMP:-/tmp}/pr-comments.json"
 
-      # No token in this environment: the decision script is the copy of the base branch, the measurements are
-      # plain JSON, the provenance (which commits were measured) is read from the worktrees here, right before
-      # the decision, and the exit code of this step is the required check.
+      # No token in this environment: the decision script is the copy of the base checkout, the measurements
+      # are plain JSON and the exit code of this step is the required check.
       - name: Evaluate the gate
         id: evaluate
         env:
           PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -eu
           # Nothing that earlier steps may have left counts as verdict.
           rm -f "${RUNNER_TEMP:-/tmp}/gate-comment.md"
-          BASE_COMMIT=$(git -C "${RUNNER_TEMP:-/tmp}/base" rev-parse HEAD)
-          CURRENT_COMMIT=$(git -C "${RUNNER_TEMP:-/tmp}/pr" rev-parse HEAD)
-          # The measured merge state must contain this run's head and base; otherwise it is no status source.
-          git -C "${RUNNER_TEMP:-/tmp}/pr" merge-base --is-ancestor "${HEAD_SHA}" HEAD
-          git -C "${RUNNER_TEMP:-/tmp}/pr" merge-base --is-ancestor "${BASE_SHA}" HEAD
           node scripts/ci/coverage-gate.mjs \
             --pr "${PR}" \
             --head "${HEAD_SHA}" \
             --base "${BASE_SHA}" \
-            --base-commit "${BASE_COMMIT}" \
-            --current-commit "${CURRENT_COMMIT}" \
-            --base-summary "${RUNNER_TEMP:-/tmp}/base-summary.json" \
-            --current-summary "${RUNNER_TEMP:-/tmp}/current-summary.json" \
-            --base-root "${RUNNER_TEMP:-/tmp}/base" \
-            --current-root "${RUNNER_TEMP:-/tmp}/pr" \
+            --base-commit "${MEASURED_BASE:-}" \
+            --current-commit "${MEASURED_CURRENT:-}" \
+            --current-main "${CURRENT_MAIN:-}" \
+            --tooling-base "${TOOLING_BASE:-}" \
+            --tooling-current "${TOOLING_CURRENT:-}" \
+            --base-summary "${RUNNER_TEMP:-/tmp}/measurement/base-summary.json" \
+            --current-summary "${RUNNER_TEMP:-/tmp}/measurement/current-summary.json" \
+            --base-root "${BASE_ROOT}" \
+            --current-root "${CURRENT_ROOT}" \
             --comments "${RUNNER_TEMP:-/tmp}/pr-comments.json" \
             --out-comment "${RUNNER_TEMP:-/tmp}/gate-comment.md"
 
       # Only this step carries github.token: it publishes the verdict as one comment per pull request (marker
-      # <!-- coverage-gate -->), updated on every run, so the history of the thresholds stays visible. It runs
-      # also when the evaluation blocked, because a blocked verdict must be documented too; a failed evaluation
-      # step still fails the job. The body travels as a JSON file, never as shell text.
+      # <!-- coverage-gate -->), updated on every run, and only ever the own comment of this workflow's user -
+      # a foreign comment with the marker stays untouched (PLA-95 M3). It runs also when the evaluation
+      # blocked, because a blocked verdict must be documented too; a failed evaluation step still fails the
+      # job. The body travels as a JSON file, never as shell text.
       - name: Publish the verdict comment
         # Only after the evaluation has actually run: its first command removes a stale verdict file, so nothing
         # that an earlier step could have left behind is ever published.
@@ -139,18 +284,30 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           TOKEN: ${{ github.token }}
         run: |
+          set -eu
+          printf 'header = "Authorization: token %s"\n' "${TOKEN}" > "${RUNNER_TEMP:-/tmp}/curl.conf"
+          chmod 600 "${RUNNER_TEMP:-/tmp}/curl.conf"
           if [ ! -f "${RUNNER_TEMP:-/tmp}/gate-comment.md" ] || [ ! -f "${RUNNER_TEMP:-/tmp}/pr-comments.json" ]; then
             echo "No verdict to publish."
             exit 0
           fi
+          curl --config "${RUNNER_TEMP:-/tmp}/curl.conf" -sS --fail-with-body "${API}/user" > "${RUNNER_TEMP:-/tmp}/user.json"
+          OUR_LOGIN=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).login' "${RUNNER_TEMP:-/tmp}/user.json")
           node -e 'const fs = require("node:fs"); const body = fs.readFileSync(process.argv[1], "utf8"); fs.writeFileSync(process.argv[2], JSON.stringify({ body }));' \
             "${RUNNER_TEMP:-/tmp}/gate-comment.md" "${RUNNER_TEMP:-/tmp}/gate-comment.json"
-          EXISTING=$(node -e 'const list = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); const marker = process.argv[2]; const found = list.find((entry) => typeof entry.body === "string" && entry.body.includes(marker)); process.stdout.write(found === undefined ? "" : String(found.id));' \
-            "${RUNNER_TEMP:-/tmp}/pr-comments.json" "<!-- coverage-gate -->")
+          EXISTING=$(node -e '
+            const list = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+            const marker = process.argv[2];
+            const login = process.argv[3];
+            const own = list
+              .filter((entry) => entry.user && entry.user.login === login && typeof entry.body === "string" && entry.body.includes(marker))
+              .sort((a, b) => Number(a.id) - Number(b.id));
+            process.stdout.write(own.length === 0 ? "" : String(own[own.length - 1].id));
+          ' "${RUNNER_TEMP:-/tmp}/pr-comments.json" "<!-- coverage-gate -->" "${OUR_LOGIN}")
           if [ -n "${EXISTING}" ]; then
-            curl -sS --fail-with-body -X PATCH -H "Authorization: token ${TOKEN}" -H "Content-Type: application/json" \
+            curl --config "${RUNNER_TEMP:-/tmp}/curl.conf" -sS --fail-with-body -X PATCH -H "Content-Type: application/json" \
               --data-binary @"${RUNNER_TEMP:-/tmp}/gate-comment.json" "${API}/issues/comments/${EXISTING}"
           else
-            curl -sS --fail-with-body -X POST -H "Authorization: token ${TOKEN}" -H "Content-Type: application/json" \
+            curl --config "${RUNNER_TEMP:-/tmp}/curl.conf" -sS --fail-with-body -X POST -H "Content-Type: application/json" \
               --data-binary @"${RUNNER_TEMP:-/tmp}/gate-comment.json" "${API}/issues/${PR}/comments"
           fi
