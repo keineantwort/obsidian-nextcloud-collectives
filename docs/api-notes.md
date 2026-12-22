@@ -262,3 +262,25 @@ Limits of this verification:
   established; that is why the mapping is only applied where the exact and a separator- and case-insensitive reading give
   the same destination ([ADR 0036](adr/0036-heading-anchor-mapping.md)). A heading text a wikilink cannot spell (a `|`
   separates the alias) is not mapped at all: its anchor stays as it is.
+
+## 14. Browser URL of "Open current page in Collectives" (ONC-88)
+
+The command builds `{origin}{basePath}/index.php/apps/collectives/{collectiveSlug}-{collectiveId}` for the landing page
+of a collective (`parentId` 0) and `…/{pageSlug}-{pageId}` for every other page (`collectivesWebUrl` in
+`src/mapping/links.ts`), with the server sub-path exactly once and every path segment percent-encoded (`encodeSegment`).
+The slugs in the URL come from `listCollectives` (collective) and `getPage` (page) at the moment of the call and are used
+as the server sends them.
+
+**Observed in the preview of PR #91 (Martin):** the context-menu entries work. At the login the `redirect_url` carried
+the targets (paths, without a host)
+
+- `/index.php/apps/collectives/ONC-Preview-1` – the landing page of the collective `ONC Preview` (its start page)
+- `/index.php/apps/collectives/ONC-Preview-1/A-97` – the page `A`
+
+Nothing is derived from this observation about the content rendered after the login or about individual devices; both
+stay with the manual acceptance.
+
+**Not the finding of §9 (2026-10-16).** That browser check followed links *clicked in the Text editor*: with pretty URLs
+the `/index.php/…` form failed there as a page link ("Collective not found") while `/apps/collectives/…` worked. The URL
+of this command is not such a content link – it is the entry address of the web app, in the form the link picker writes
+(§7) – and the preview observation above refers to `redirect_url` targets at the login, not to links inside page text.

@@ -74,6 +74,15 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 				else void sync.runPageFromUi(file.path);
 			},
 		});
+		this.addCommand({
+			id: 'open-in-collectives',
+			name: this.t('command.openInCollectives'),
+			callback: () => {
+				const file = this.app.workspace.getActiveFile();
+				if (file === null) new Notice(this.t('sync.noNote'));
+				else void sync.openPageInCollectives(file.path, (url) => { this.openInBrowser(url); });
+			},
+		});
 		this.addCommand({ id: 'show-log', name: this.t('command.showLog'), callback: () => { this.showLog(); } });
 		this.addCommand({ id: 'show-conflicts', name: this.t('command.showConflicts'), callback: () => { sync.showConflicts(); } });
 		this.addCommand({
@@ -262,11 +271,16 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		return note !== null && isSyncedPath(note.path, vault.configDir) ? note : null;
 	}
 
-	/** Context menu entries for pages: sync this page, set the emoji, rename (note and folder of a page with sub-pages together), create a sub-page. */
+	/** Context menu entries for pages: sync this page, open it in Collectives, set the emoji, rename (note and folder of a page with sub-pages together), create a sub-page. */
 	private addPageMenu(menu: Menu, target: TAbstractFile): void {
 		const note = this.pageNote(target);
 		if (note === null) return;
 		menu.addItem((item) => item.setTitle(this.t('command.syncCurrentPage')).setIcon('refresh-cw').onClick(() => { void this.sync?.runPageFromUi(note.path); }));
+		if (this.sync?.hasKnownPage(note.path) === true) {
+			menu.addItem((item) => item.setTitle(this.t('command.openInCollectives')).setIcon('external-link').onClick(() => {
+				void this.sync?.openPageInCollectives(note.path, (url) => { this.openInBrowser(url); });
+			}));
+		}
 		menu.addItem((item) => item.setTitle(this.t('menu.setEmoji')).setIcon('smile-plus').onClick(() => { void this.setPageEmoji(note); }));
 		if (!isLandingNote(note.path)) {
 			menu.addItem((item) => item.setTitle(this.t('menu.renamePage')).setIcon('pencil').onClick(() => { void this.renamePage(note); }));
@@ -274,6 +288,16 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		if (this.sync?.pageOf(note.path) !== undefined) {
 			menu.addItem((item) => item.setTitle(this.t('menu.newSubpage')).setIcon('file-plus').onClick(() => { void this.newSubpage(note); }));
 		}
+	}
+
+	/** Opens a page in the browser. The notice offers the link too: window.open can be swallowed by a pop-up blocker (settingsTab.ts). */
+	private openInBrowser(url: string): void {
+		window.open(url);
+		const fragment = createFragment((f) => {
+			f.createSpan({ text: this.t('open.opened') + ' ' });
+			f.createEl('a', { text: this.t('open.openAgain'), href: url });
+		});
+		new Notice(fragment);
 	}
 
 	/** Renames a page: its note, and for a page with sub-pages its folder too, so both keep the same name (architecture §7.4). */

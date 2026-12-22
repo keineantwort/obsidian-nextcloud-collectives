@@ -12,11 +12,20 @@ Open the command palette (Ctrl/Cmd+P) and type "Nextcloud Collectives Sync". You
 |---|---|
 | **Sync now** | Syncs all collectives right away. Shows progress and a summary, and asks open questions (deletions, new collectives, the first sync of a vault with content). See [When the plugin syncs](sync.md#manual-runs). |
 | **Sync current page** | Syncs the page of the open note right away, without touching the other pages. A note that is not linked to a page yet: "This note is not linked to a synced page yet. Run “Sync now” to sync it."; a page with an open conflict points to **Show conflicts**. See [When the plugin syncs](sync.md#runs-for-a-few-pages). |
+| **Open current page in Collectives** | Opens the page of the open note in your browser, on the Nextcloud server. Without an open note: "Open a note first."; a note without a linked page gets a hint instead of the browser. Changes nothing and syncs nothing. |
 | **Show conflicts** | Opens the conflict dialog. If there is no conflict: "There are no open conflicts." See [Conflicts](conflicts.md#the-conflict-dialog). |
 | **Set page emoji** | Opens the emoji dialog for the open note. Without an open note: "Open a note first." See [Emoji and tags](tags-emoji-links-attachments.md#setting-the-emoji). |
 | **Rename page** | Renames the page of the open note. For a page with sub-pages, the note and its folder are renamed together. |
 | **Create sub-page** | Adds an empty note as a new sub-page below the page of the open note and opens it; the next sync creates the page. |
 | **Show log** | Shows the log of this session. See [Troubleshooting](troubleshooting.md#the-log). |
+
+### Open current page in Collectives
+
+The browser shows the page on your Nextcloud server, with the address and the name the page has there. The start page of a collective opens the start page of that collective.
+
+The command syncs nothing and changes nothing in the vault or on the server. You get a hint instead of the browser when the note has no linked page ("This note is not linked to a known page in Collectives. Run “Sync now” first if the page is there."), when the server address changed since the last sync ("The server address has changed since the last sync. Run “Sync now” first, then try again."), when no app password is saved ("There is no app password. Sign in with the browser or save an app password in the settings."), or when the server cannot answer (for example "The server cannot be reached. …").
+
+If the pop-up blocker of the browser keeps the window from opening, the notice under the note offers the link again ("Open the page again"). Command and menu entries work the same on the desktop and on a phone.
 
 ### Rename page
 
@@ -43,6 +52,7 @@ The icon **Sync with Nextcloud Collectives** (two circular arrows) in the ribbon
 Right-click (or long-press on a phone) a synced note or the folder of a page in the file list:
 
 - **Sync current page**: the same as the command **Sync current page**, for the page of the clicked note — also when another note is open. On the folder of a page it syncs the note inside.
+- **Open current page in Collectives**: the same as the command **Open current page in Collectives**, for the clicked note — also when another note is open. The entry is shown only for notes linked to a page (with an open conflict too). On the folder of a page it opens the page of the note inside.
 - **Set page emoji…**: the same as the command **Set page emoji**, for this page.
 - **Rename page…**: the same as the command **Rename page**, for this page. Not shown for the start page of a collective.
 - **Create sub-page…**: the same as the command **Create sub-page**, for this page. Only shown when the note is linked to a synced page.

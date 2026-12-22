@@ -115,7 +115,12 @@ class MemoryVault {
 interface SubpageHost {
 	addPageMenu(menu: FakeMenu, target: TAbstractFile): void;
 	newSubpage(target: TAbstractFile): Promise<void>;
-	sync: { runPageFromUi(path: string): Promise<void>; pageOf(path: string): unknown } | null;
+	sync: {
+		runPageFromUi(path: string): Promise<void>;
+		pageOf(path: string): unknown;
+		hasKnownPage(path: string): boolean;
+		openPageInCollectives(path: string, open: (url: string) => void): Promise<void>;
+	} | null;
 }
 
 /** Plugin over the memory vault; `synced` holds the note paths the sync state knows as pages. */
@@ -132,6 +137,8 @@ function setup(vault: MemoryVault, synced: ReadonlySet<string>, active: TFile | 
 	host.sync = {
 		runPageFromUi: async () => {},
 		pageOf: (path: string) => (synced.has(path) ? { pageId: 11 } : undefined),
+		hasKnownPage: () => false,
+		openPageInCollectives: () => Promise.resolve(),
 	};
 	return host;
 }

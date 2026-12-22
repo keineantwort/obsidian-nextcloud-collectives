@@ -22,14 +22,16 @@ function appWith(cache: { frontmatter?: unknown } | null | undefined): App {
 }
 
 describe('createObsidianVault cachedPageId', () => {
-	it.each<{ name: string; cache: { frontmatter?: unknown } | null; expected: number | undefined }>([
+	// The three cache answers (ONC-88, PR #91): the id, null = indexed without a usable one, undefined = the cache has
+	// nothing about the file (not indexed or gone) – only undefined may be answered with the file text.
+	it.each<{ name: string; cache: { frontmatter?: unknown } | null; expected: number | null | undefined }>([
 		{ name: 'returns the page id of a valid integer nc_page_id', cache: { frontmatter: { nc_page_id: 97 } }, expected: 97 },
 		{ name: 'returns the page id of a quoted nc_page_id', cache: { frontmatter: { nc_page_id: '97' } }, expected: 97 },
-		{ name: 'returns undefined when the cache has a frontmatter without nc_page_id', cache: { frontmatter: { title: 'x' } }, expected: undefined },
-		{ name: 'returns undefined when the cached nc_page_id is not a number', cache: { frontmatter: { nc_page_id: 'abc' } }, expected: undefined },
-		{ name: 'returns undefined when the cached nc_page_id is negative', cache: { frontmatter: { nc_page_id: -1 } }, expected: undefined },
-		{ name: 'returns undefined when the cached nc_page_id is a fraction', cache: { frontmatter: { nc_page_id: 1.5 } }, expected: undefined },
-		{ name: 'returns undefined when the cache has no frontmatter at all', cache: { frontmatter: undefined }, expected: undefined },
+		{ name: 'returns null when the cache has a frontmatter without nc_page_id', cache: { frontmatter: { title: 'x' } }, expected: null },
+		{ name: 'returns null when the cached nc_page_id is not a number', cache: { frontmatter: { nc_page_id: 'abc' } }, expected: null },
+		{ name: 'returns null when the cached nc_page_id is negative', cache: { frontmatter: { nc_page_id: -1 } }, expected: null },
+		{ name: 'returns null when the cached nc_page_id is a fraction', cache: { frontmatter: { nc_page_id: 1.5 } }, expected: null },
+		{ name: 'returns null when the cache has no frontmatter at all', cache: { frontmatter: undefined }, expected: null },
 		{ name: 'returns undefined when the metadata cache has no entry for the file', cache: null, expected: undefined },
 	])('$name', ({ cache, expected }) => {
 		const vault = createObsidianVault(appWith(cache));

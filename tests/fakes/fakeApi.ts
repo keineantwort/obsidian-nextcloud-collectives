@@ -115,6 +115,13 @@ export class FakeApi implements StructureApi {
 		return [...this.entries.values()].filter((e) => e.collectiveId === collectiveId && !e.trashed).map((e) => e.page);
 	}
 
+	/** The collectives of the user; like the server, the list has no trashed collective (ONC-88). */
+	async listCollectives(): Promise<Collective[]> {
+		this.calls.push('listCollectives');
+		this.fail('listCollectives');
+		return [...this.collectives.values()].filter((entry) => !entry.trashed);
+	}
+
 	async createCollective(name: string): Promise<Collective> {
 		this.calls.push(`createCollective ${name}`);
 		this.fail('createCollective');

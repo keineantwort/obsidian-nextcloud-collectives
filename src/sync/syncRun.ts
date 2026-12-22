@@ -12,7 +12,7 @@ import { DEFAULT_ATTACHMENT_PATTERN, DEFAULT_MAX_ATTACHMENT_MB } from '../mappin
 import type { AttachmentOptions } from '../mapping/attachments';
 import type { LinkIndex } from '../mapping/links';
 import type { NcMeta } from '../mapping/frontmatter';
-import { planLocalPaths, remotePagePath } from '../mapping/paths';
+import { pathKey, planLocalPaths, remotePagePath } from '../mapping/paths';
 import type { CollectiveTree, PathPlan } from '../mapping/paths';
 import type { Translator } from '../i18n';
 import type { WebdavClient } from '../api/webdavClient';
@@ -79,6 +79,12 @@ export interface SyncRunDeps {
 	confirm: (proposals: Proposal[]) => Promise<ReadonlyMap<string, Decision>>;
 	/** Called with the page index of each pass, so the conflict dialog can hash and show texts like the sync does. */
 	onLinks?: (links: LinkIndex) => void;
+	/**
+	 * Called once at the end of a run with the nc_page_id every synced file carries (pathKey → id and the mtime the scan
+	 * read it at): the local scan takes the id from the file text where the metadata cache has none, so it belongs to the
+	 * document itself. A file without a usable id has no entry – its path never stands in for a missing id.
+	 */
+	onLocalIds?: (ids: ReadonlyMap<string, { pageId: PageId; mtime: number }>) => void;
 	/** Called once per run with the Nextcloud version of the server (architecture §12); not called if it could not be read. */
 	onServerVersion?: (version: ServerVersion) => void;
 	t: Translator;
@@ -234,6 +240,14 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 		throw err;
 	}
 	await saver.flush();
+	// What says which file carries which id is the files themselves at the run's end: the scan reads the id from the
+	// text where the metadata cache has none. pathKey → id + mtime of that reading, so a later change or replacement can
+	// invalidate the evidence; a file without a usable id has no entry (no path stands in for a missing id, PLA-100).
+	const localIds = new Map<string, { pageId: PageId; mtime: number }>();
+	for (const file of (await scanLocal(deps.vault)).files) {
+		if (file.pageId !== null) localIds.set(pathKey(file.path), { pageId: file.pageId, mtime: file.mtime });
+	}
+	deps.onLocalIds?.(localIds);
 	return { kind: 'done', result: total, skips, openConflicts: countConflicts(state), pages: targetCount ?? Object.keys(state.pages).length };
 }
 

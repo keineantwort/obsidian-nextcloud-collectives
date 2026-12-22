@@ -8,10 +8,12 @@ import { obsidianRequest } from './api/obsidianRequest';
 import type { WebdavClient } from './api/webdavClient';
 import { versionStatus, type ServerVersion } from './api/versionCheck';
 import type { Translator } from './i18n';
-import { toRemote } from './mapping/frontmatter';
+import { readPageId, toRemote } from './mapping/frontmatter';
 import type { PageId } from './api/types';
+import { collectivesWebUrl } from './mapping/links';
 import type { LinkContext, LinkIndex } from './mapping/links';
 import { pathKey } from './mapping/paths';
+import { describeConnectionError } from './settings/connectionMessages';
 import type { NcSettings } from './settings/types';
 import { applyResolution, countConflicts, listConflicts, withCurrentPaths } from './sync/conflicts';
 import type { ConflictChoice, ConflictEntry, ResolutionVault } from './sync/conflicts';
@@ -33,7 +35,7 @@ import { showSyncNotice } from './ui/showSyncNotice';
 import type { LastRun } from './ui/statusBar';
 import { describeSyncError, describeSyncOutcome } from './ui/syncNotices';
 import type { SyncNoticeSpec } from './ui/syncNotices';
-import { AuthError, ApiChangedError, ConfigError, NetworkError, errorLogFields } from './util/errors';
+import { AuthError, ApiChangedError, ConfigError, NetworkError, NotFoundError, errorLogFields } from './util/errors';
 import type { Logger } from './util/logger';
 
 /** What the controller needs from the plugin. */
@@ -154,6 +156,8 @@ export class SyncController {
 	private lastState: SyncState | null = null;
 	/** Page index of the last sync pass: conflict texts and hashes convert links like the sync (architecture §9). */
 	private lastLinks: LinkIndex | null = null;
+	/** pathKey → the nc_page_id the last sync read from that file's text, with the mtime it read it at. */
+	private lastFileIds = new Map<string, { pageId: PageId; mtime: number }>();
 
 	constructor(private readonly host: ControllerHost) {}
 
@@ -181,6 +185,68 @@ export class SyncController {
 			return;
 		}
 		await this.request('manual', { queued: false, targets: [{ pageId: known.pageId, key: pathKey(path) }] });
+	}
+
+	/** True when the note is linked to a page of the sync state — the target the "Open in Collectives" menu entry needs. */
+	hasKnownPage(path: string): boolean {
+		return this.knownPage(path) !== undefined;
+	}
+
+	/**
+	 * The command "Open current page in Collectives": the browser shows the page of the note (architecture §11). Neither a
+	 * sync run nor any state change; a note without a known page gets a hint. `open` performs the browser call in main.ts.
+	 */
+	async openPageInCollectives(path: string, open: (url: string) => void): Promise<void> {
+		const { t, log } = this.host;
+		const page = await this.fileKnownPage(path);
+		if (page === undefined) {
+			showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+			return;
+		}
+		let serverUrl: string;
+		try {
+			serverUrl = normalizeServerUrl(this.host.settings().serverUrl);
+		} catch (err) {
+			showSyncNotice({ lines: [t('open.failed', { reason: describeConnectionError(err, t, 'sync.error.unknown') })], level: 'error' });
+			return;
+		}
+		// The page IDs of the state belong to the server they were synced with; a changed address is answered with a sync.
+		if (this.lastState?.serverUrl !== serverUrl) {
+			showSyncNotice({ lines: [t('open.serverChanged')], level: 'warning' });
+			return;
+		}
+		const appPassword = await this.host.readPassword();
+		if (appPassword === null || appPassword === '') {
+			showSyncNotice({ lines: [t('open.noPassword')], level: 'warning' });
+			return;
+		}
+		try {
+			const collectives = createApiClients({
+				baseUrl: serverUrl,
+				username: this.host.settings().username.trim(),
+				appPassword,
+				request: obsidianRequest,
+				retry: true,
+			}).collectives;
+			const collective = (await collectives.listCollectives()).find((entry) => entry.id === page.collectiveId);
+			if (collective === undefined) {
+				showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+				return;
+			}
+			const landing = page.parentId === 0;
+			const target = landing
+				? undefined
+				: { slug: (await collectives.getPage(page.collectiveId, page.pageId)).slug, id: page.pageId };
+			open(collectivesWebUrl(serverUrl, { slug: collective.slug, id: collective.id }, target));
+		} catch (err) {
+			// A deleted page or a missing collective is the same unknown target as a missing id; reachability is an error.
+			if (err instanceof NotFoundError) {
+				showSyncNotice({ lines: [t('open.unknownTarget')], level: 'info' });
+				return;
+			}
+			log.warn('Open in Collectives failed', errorLogFields(err));
+			showSyncNotice({ lines: [t('open.failed', { reason: describeConnectionError(err, t, 'sync.error.unknown') })], level: 'error' });
+		}
 	}
 
 	/**
@@ -306,6 +372,9 @@ export class SyncController {
 				onServerVersion: (version) => { this.noteServerVersion(version); },
 				onLinks: (links) => {
 					this.lastLinks = links;
+				},
+				onLocalIds: (ids) => {
+					this.lastFileIds = new Map(ids);
 				},
 				// An automatic run never opens a dialog: it cancels the initial sync and defers all questions.
 				confirmInitialSync: () => (manual ? ask(() => confirmInitialSync(app, t)) : Promise.resolve(false)),
@@ -541,6 +610,42 @@ export class SyncController {
 		const linked = pageId === null || pageId === undefined ? undefined : pages[String(pageId)];
 		if (linked !== undefined) return linked;
 		return Object.values(pages).find((page) => pathKey(page.localPath) === pathKey(path));
+	}
+
+	/**
+	 * The state page a note is linked to by its nc_page_id: the target of the "Open current page in Collectives" menu
+	 * entry, without the path fallback of `pageOf`. A note without an id, with an unknown id or a collision note gets
+	 * none. The id must belong to the current document: the metadata cache first, and where it has nothing (not indexed
+	 * yet) the id the last sync read from this file's text there – only while the file is still that of that reading
+	 * (its mtime). An indexed note without a usable id, a missing file, a change or a replacement never falls back to
+	 * an older id (PLA-100: no path substitution).
+	 */
+	private knownPage(path: string): PageState | undefined {
+		const pages = this.lastState?.pages;
+		if (pages === undefined) return undefined;
+		const vault = createObsidianVault(this.host.app);
+		const cached = vault.cachedPageId(path);
+		if (cached !== undefined) return cached === null ? undefined : pages[String(cached)];
+		const evidence = this.lastFileIds.get(pathKey(path));
+		if (evidence === undefined || vault.mtime(path) !== evidence.mtime) return undefined;
+		return pages[String(evidence.pageId)];
+	}
+
+	/**
+	 * The state page of a note for the open command: the nc_page_id of the current document, read from its actual
+	 * frontmatter through the vault. The cache alone is no proof here – it can still carry an id the file no longer has.
+	 */
+	private async fileKnownPage(path: string): Promise<PageState | undefined> {
+		const pages = this.lastState?.pages;
+		if (pages === undefined) return undefined;
+		let text: string;
+		try {
+			text = await createObsidianVault(this.host.app).read(path);
+		} catch {
+			return undefined;
+		}
+		const pageId = readPageId(text);
+		return pageId === null ? undefined : pages[String(pageId)];
 	}
 
 	private linkContext(pageId: PageId): LinkContext | undefined {
