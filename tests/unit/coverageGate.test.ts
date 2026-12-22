@@ -320,6 +320,14 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		expect(result.problems.join('\n')).toContain(`base "${short}" is not a full commit id`);
 	});
 
+	it('blocks a run whose measured baseline has no commit id', () => {
+		// The measurement hands the measured commits over in the provenance file; when it failed, the decision
+		// has no baseline identity and must not decide (fail-closed).
+		const result = verdict({ baseCommit: '' });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('measured baseline has no commit id');
+	});
+
 	it('blocks when the report lacks a group file or names a file outside the tree', () => {
 		const complete = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
 		const plannerFiles = treeGroupFiles('.', GROUPS[0]);
@@ -344,6 +352,18 @@ describe('fail closed: uncertain measurements keep the block', () => {
 		const result = verdict({ current: broken });
 		expect(result.ok).toBe(false);
 		expect(result.problems.join('\n')).toContain('merge state report has 1 file(s) without line counters');
+	});
+
+	it('blocks a report that is not an image of the whole src tree', () => {
+		// A summary that silently drops a file outside the three groups is not the measured tree: the gate
+		// checks the structure of the report, not only the group counters (PLA-94 W2, PLA-95).
+		const image = summary({ planner: [570, 577], mapping: [601, 604], http: [93, 93] });
+		const outside = treeSrcFiles('.').find((file) => !GROUPS.some((group) => globMatcher(group.glob)(file)));
+		expect(outside, 'the tree needs a src file outside the groups for this test').toBeDefined();
+		delete image[outside as string];
+		const result = verdict({ current: image });
+		expect(result.ok).toBe(false);
+		expect(result.problems.join('\n')).toContain('has no entry for');
 	});
 
 	it('blocks a group without lines', () => {
@@ -436,6 +456,24 @@ describe('the comment is the protocol', () => {
 			comments: [exception({ author: 'agent-farnsworth' })],
 		}));
 		expect(comment).toContain('Exception #42 not accepted: author "agent-farnsworth" is not martin');
+	});
+
+	it('names the measured baseline an exception comment must cite as its base', () => {
+		// Martin copies the base field out of the verdict comment: if the comment cited the event base
+		// instead of the measured baseline, every exception after a base movement would be silently rejected.
+		const moved = 'f'.repeat(40);
+		const comment = buildComment(verdict({ baseSha: moved }));
+		expect(comment).toContain('base: ' + BASE);
+		expect(comment).toContain('(the measured baseline)');
+		expect(comment).not.toContain('base: ' + moved);
+	});
+
+	it('explains that an exception comment alone does not re-run the gate', () => {
+		// The exception comment is data: without the poke instruction a granted exception could never be
+		// applied, because nothing would re-evaluate the pull request.
+		const comment = buildComment(verdict());
+		expect(comment).toContain('data, not a trigger');
+		expect(comment).toContain('re-evaluate');
 	});
 });
 

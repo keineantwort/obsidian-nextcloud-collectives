@@ -100,6 +100,15 @@ describe('coverage-gate.yml: pull request code is isolated from the write token 
 		expect(check).not.toContain('npm ci');
 		expect(check).not.toContain('vitest run');
 	});
+
+	it('runs the decision job after every outcome of the measurement', () => {
+		// A failed measurement must still produce a verdict: the decision job runs fail-closed after the
+		// measurement job, and it downloads only what the measurement actually produced.
+		const check = job('check');
+		expect(check).toContain('needs: measure');
+		expect(check).toContain("if: always() && needs.measure.result != 'skipped'");
+		expect(check).toContain("if: needs.measure.result == 'success'");
+	});
 });
 
 describe('coverage-gate.yml: the measurement is pinned and comparable', () => {
@@ -146,6 +155,15 @@ describe('coverage-gate.yml: unprivileged measurement is separated from the verd
 		expect(evaluate).toContain('--base-commit');
 		expect(evaluate).toContain('--current-commit');
 		expect(evaluate, 'the evaluation must pass the comment data as a file, not as shell text').toContain('--comments "${RUNNER_TEMP:-/tmp}/pr-comments.json"');
+	});
+
+	it('stops reading comments after a thousand and keeps the block', () => {
+		// The author check needs every comment: when the list cannot be read completely, the run must fail
+		// closed instead of deciding over a truncated comment list or looping forever.
+		const read = step(READ_COMMENTS);
+		expect(read).toContain('[ "${PAGE}" -gt 20 ]');
+		expect(read).toContain('(fail-closed)');
+		expect(read).toContain('exit 1');
 	});
 
 	it('publishes only after the evaluation ran, and only the own comment of the workflow user', () => {
