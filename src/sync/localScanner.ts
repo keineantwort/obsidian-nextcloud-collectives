@@ -36,7 +36,10 @@ export interface VaultReader {
 	listFiles(): { path: string; mtime: number; size: number }[];
 	/** All folder paths except the root ''. */
 	listFolders(): string[];
-	/** Valid nc_page_id from the metadata cache; undefined if the cache has none. Then the file is read instead. */
+	/**
+	 * nc_page_id from the metadata cache: the id, null when the file is indexed without a usable one, undefined when the
+	 * cache has nothing about it. Without a usable id from the cache the file is read instead (its text counts).
+	 */
 	cachedPageId(path: string): PageId | null | undefined;
 	read(path: string): Promise<string>;
 }
@@ -46,7 +49,7 @@ function isInConfigDir(path: string, configDir: string): boolean {
 	return path === configDir || path.startsWith(configDir + '/');
 }
 
-/** If cachedPageId is undefined, reads the file and uses readPageId. */
+/** Without a usable nc_page_id from the cache the file is read and readPageId decides (the text is what counts). */
 export async function scanLocal(vault: VaultReader): Promise<LocalSnapshot> {
 	const files: LocalFile[] = [];
 	const occupied = new Set<string>();
@@ -66,7 +69,7 @@ export async function scanLocal(vault: VaultReader): Promise<LocalSnapshot> {
 		}
 		if (!isSyncedPath(file.path, vault.configDir)) continue;
 		const cached = vault.cachedPageId(file.path);
-		const pageId = cached !== undefined ? cached : readPageId(await vault.read(file.path));
+		const pageId = cached === undefined || cached === null ? readPageId(await vault.read(file.path)) : cached;
 		files.push({ path: file.path, mtime: file.mtime, pageId });
 	}
 

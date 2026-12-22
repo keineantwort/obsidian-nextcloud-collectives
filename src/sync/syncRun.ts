@@ -80,11 +80,11 @@ export interface SyncRunDeps {
 	/** Called with the page index of each pass, so the conflict dialog can hash and show texts like the sync does. */
 	onLinks?: (links: LinkIndex) => void;
 	/**
-	 * Called once at the end of a run with the nc_page_id every synced file carries (pathKey → id): the local scan reads
-	 * it from the file text when the metadata cache has none, and pages the run linked count with their placed file. A
-	 * file the scan saw without an id has no entry – its path never stands in for a missing id.
+	 * Called once at the end of a run with the nc_page_id every synced file carries (pathKey → id and the mtime the scan
+	 * read it at): the local scan takes the id from the file text where the metadata cache has none, so it belongs to the
+	 * document itself. A file without a usable id has no entry – its path never stands in for a missing id.
 	 */
-	onLocalIds?: (ids: ReadonlyMap<string, PageId>) => void;
+	onLocalIds?: (ids: ReadonlyMap<string, { pageId: PageId; mtime: number }>) => void;
 	/** Called once per run with the Nextcloud version of the server (architecture §12); not called if it could not be read. */
 	onServerVersion?: (version: ServerVersion) => void;
 	t: Translator;
@@ -139,14 +139,11 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 	let scoped = deps.scope;
 	/** Target pages of the scoped run, for the result's page count; null = full run. */
 	let targetCount: number | null = null;
-	/** pathKey → nc_page_id as the scans saw it (null = the file carries none); the source of onLocalIds. */
-	const seenIds = new Map<string, PageId | null>();
 	const saver = createThrottledPersist((current) => deps.stateStore.save(current), () => (deps.now?.() ?? new Date()).getTime());
 	try {
 		for (let pass = 0; pass < MAX_PASSES; pass++) {
 			const remote = await scanRemote(clients.collectives);
 			const local = await scanLocal(deps.vault);
-			for (const file of local.files) seenIds.set(pathKey(file.path), file.pageId);
 			if (first && !hasPages && local.nonEmpty) {
 				if (!(await deps.confirmInitialSync())) return { kind: 'cancelled' };
 			}
@@ -243,12 +240,12 @@ export async function runSync(deps: SyncRunDeps): Promise<SyncRunOutcome> {
 		throw err;
 	}
 	await saver.flush();
-	// Pages the run linked count with their placed file; a file the scan saw without an id keeps its path out of it.
-	const localIds = new Map<string, PageId>();
-	for (const page of Object.values(state.pages)) if (!isCollision(page)) localIds.set(pathKey(page.localPath), page.pageId);
-	for (const [key, pageId] of seenIds) {
-		if (pageId === null) localIds.delete(key);
-		else localIds.set(key, pageId);
+	// What says which file carries which id is the files themselves at the run's end: the scan reads the id from the
+	// text where the metadata cache has none. pathKey → id + mtime of that reading, so a later change or replacement can
+	// invalidate the evidence; a file without a usable id has no entry (no path stands in for a missing id, PLA-100).
+	const localIds = new Map<string, { pageId: PageId; mtime: number }>();
+	for (const file of (await scanLocal(deps.vault)).files) {
+		if (file.pageId !== null) localIds.set(pathKey(file.path), { pageId: file.pageId, mtime: file.mtime });
 	}
 	deps.onLocalIds?.(localIds);
 	return { kind: 'done', result: total, skips, openConflicts: countConflicts(state), pages: targetCount ?? Object.keys(state.pages).length };
