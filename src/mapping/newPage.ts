@@ -16,7 +16,7 @@ export type NewPagePlan =
  * vault (files and folders). The name of the page's own folder note is reserved: below 'Coll/A.md' the name 'a' would
  * collide with 'Coll/A/A.md' once the note moves into its folder.
  */
-export function planNewPage(notePath: string, title: string, exists: (path: string) => boolean): NewPagePlan {
+export function planLocalSubpagePath(notePath: string, title: string, exists: (path: string) => boolean): NewPagePlan {
 	const typed = title.trim();
 	const name = sanitizeName(typed.endsWith('.md') ? typed.slice(0, -'.md'.length) : typed);
 	if (typed === '' || name.trim() === '') return { ok: false, reason: 'empty' };

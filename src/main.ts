@@ -13,7 +13,7 @@ import { StateStore, type StateFile } from './sync/stateStore';
 import { SyncController } from './syncController';
 import { StatusBar } from './ui/statusBar';
 import { isLandingNote, noteStem, planPageRename } from './mapping/renamePage';
-import { planNewPage, type NewPageReason } from './mapping/newPage';
+import { planLocalSubpagePath, type NewPageReason } from './mapping/newPage';
 import { isSyncedPath, pathKey } from './mapping/paths';
 import { pickEmoji } from './ui/emojiModal';
 import { promptName } from './ui/renameModal';
@@ -354,7 +354,7 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 			apply: this.t('newPage.apply'),
 			cancel: this.t('newPage.cancel'),
 		}, '', (typed) => {
-			const plan = planNewPage(note.path, typed, (path) => taken.has(pathKey(path)));
+			const plan = planLocalSubpagePath(note.path, typed, (path) => taken.has(pathKey(path)));
 			return plan.ok ? null : message(plan.reason);
 		});
 		if (title === undefined) return;
@@ -364,7 +364,7 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 			return;
 		}
 		const again = new Set(vault.getAllLoadedFiles().map((file) => pathKey(file.path)));
-		const plan = planNewPage(note.path, title, (path) => again.has(pathKey(path)));
+		const plan = planLocalSubpagePath(note.path, title, (path) => again.has(pathKey(path)));
 		if (!plan.ok) {
 			new Notice(message(plan.reason));
 			return;
