@@ -263,7 +263,6 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		});
 	}
 
-	/** Vault events that mark synced files as changed by the user. The plugin's own writes are filtered by suppressingWriter. */
 	/** The note of a synced page for a file or folder in the file explorer (a folder stands for its note), else null. */
 	private pageNote(target: TAbstractFile): TFile | null {
 		const { vault } = this.app;
@@ -469,6 +468,7 @@ export default class NextcloudCollectivesPlugin extends Plugin {
 		});
 	}
 
+	/** Vault events that mark synced files as changed by the user. The plugin's own writes are filtered by suppressingWriter. */
 	private registerDirtyTracking(sync: SyncController): void {
 		const { vault } = this.app;
 		const queue = sync.dirtyQueue;
