@@ -163,7 +163,7 @@ function planRemotePage(page: PageInfo, collectiveId: CollectiveId, ctx: Context
 	if (remoteMeta === undefined) throw new Error(`planSync: no metadata planned for page ${page.id}`);
 	const known = ctx.state.pages[String(page.id)];
 	if (known === undefined) {
-		planNewPage(page, collectiveId, remoteMeta, ctx, placer);
+		planNewRemotePageSync(page, collectiveId, remoteMeta, ctx, placer);
 	} else {
 		planKnownPage(page, collectiveId, known, remoteMeta, ctx, placer);
 	}
@@ -175,7 +175,7 @@ function planRemotePage(page: PageInfo, collectiveId: CollectiveId, ctx: Context
  * left behind (ONC-36): that page is linked to the note instead. Any other occupied target (a file of another page, a folder,
  * a file claimed earlier in this plan) gets the next free suffixed name in the same folder.
  */
-function planNewPage(page: PageInfo, collectiveId: CollectiveId, remoteMeta: { meta: NcMeta; hash: string }, ctx: Context, placer: Placer): void {
+function planNewRemotePageSync(page: PageInfo, collectiveId: CollectiveId, remoteMeta: { meta: NcMeta; hash: string }, ctx: Context, placer: Placer): void {
 	const base = { page, meta: remoteMeta.meta, metaHash: remoteMeta.hash };
 	const adoptable = ctx.files.byId.get(page.id);
 	if (adoptable !== undefined) {
