@@ -546,6 +546,8 @@ Link conversion (§9) is always on; there is no setting for it. Values from `dat
 | Acceptance | test case per change with a visible effect (`tests/acceptance/onc-<issue>/`: vault, collective, guide EN/DE), checked by the owner in the PR preview: Obsidian in the browser with the PR build, a test Nextcloud and the build files for a phone (`preview.yml`, [ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)) | for every pull request with a visible effect (`AGENTS.md`, "Manual acceptance") |
 | Manual | checklist `docs/manual-test.md`: desktop macOS, iOS, Android; offline editing; concurrent editing in the browser | before the merge of a pull request with `release:major`, `release:minor` or `release:fix` ([ADR 0039](adr/0039-release-version-from-pr-labels.md)) |
 
+The required CI build check uses `scripts/ci/docs-only.mjs` to skip build, lint and unit tests only for a verified documentation-only pull request; uncertain comparisons and pushes to `main` run the full check (see [ci-runner.md](ci-runner.md#documentation-only-pull-requests)).
+
 Integration tests never run against production servers. The permission cases (a member, not an admin, may neither rename nor delete a collective) are covered by unit tests only, because the test server has a single user.
 
 ## 14. Risks
