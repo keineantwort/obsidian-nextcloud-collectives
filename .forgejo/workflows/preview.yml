@@ -61,16 +61,53 @@ jobs:
 
       # The branch name only travels through the environment, never into the script text (injection).
       - name: Fetch the base branch
+        id: fetch_base
+        continue-on-error: true
         env:
           BASE_REF: ${{ github.base_ref }}
         run: git fetch -q origin "refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
 
-      - name: Deploy the preview
+      - name: Classify pull request changes
+        id: changes
+        env:
+          FETCH_OUTCOME: ${{ steps.fetch_base.outcome }}
+        run: |
+          result=full
+          if [ "$FETCH_OUTCOME" = success ]; then
+            if result=$(node scripts/ci/docs-only.mjs head); then
+              [ "$result" = docs ] || result=full
+            else
+              result=full
+            fi
+          fi
+          if [ "$result" = docs ]; then
+            echo "Documentation-only pull request: preview removed; deployment skipped."
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Full preview deployment required."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Remove preview for documentation-only changes
+        if: steps.changes.outputs.docs_only == 'true'
         env:
           TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-          BASE: origin/${{ github.base_ref }}
+          PREVIEW_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node scripts/preview/preview.mjs teardown
+
+      - name: Summarize documentation-only changes
+        if: steps.changes.outputs.docs_only == 'true'
+        run: echo "Documentation-only pull request: preview removed; deployment skipped." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy the preview
+        if: steps.changes.outputs.docs_only != 'true'
+        env:
+          TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           # The token of a pull request from the fork is read-only: the text goes to the job log and summary instead.
           PREVIEW_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: node scripts/preview/preview.mjs deploy
