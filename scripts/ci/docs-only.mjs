@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const git = (...args) => execFileSync('git', args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024 });
 const line = (...args) => git(...args).toString('ascii').trim();
 const oid = value => typeof value === 'string' && /^[0-9a-f]{40,64}$/.test(value);
-const docsPath = path => /^[^/]+\.md$/.test(path) || /^docs\/.+\.(?:md|png|jpe?g|gif|svg|webp|avif)$/i.test(path);
+const docsPath = path => /^[^/]+\.md$/.test(path) || /^docs\/[\s\S]+\.(?:md|png|jpe?g|gif|svg|webp|avif)$/i.test(path);
 
 function docsDiff(base, head) {
   const data = git('diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, head, '--');
