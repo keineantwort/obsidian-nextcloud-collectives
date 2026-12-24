@@ -14,6 +14,12 @@ For the workflows in `.forgejo/workflows/` of this repo. Status: feedback from t
 | `preview.yml` | pull request opened, reopened, pushed (deploy) or closed (remove); nightly 02:30 UTC and manual (orphaned previews) | **`dev-docker`** | see [below](#dev-docker-pr-preview-host) |
 | `factory-go.yml` | label `factory:go` set on an issue by the owner ([ADR 0033](adr/0033-factory-go-label-triggers-paperclip.md)) | `ubuntu-latest` | job container `node:24-bookworm`; secrets `PAPERCLIP_GO_URL` and `PAPERCLIP_GO_TOKEN`; the runner must reach `factory.home.msc.wtf` |
 
+## Documentation-only pull requests
+
+The required `CI / build-and-test` check always runs. For a pull request, `scripts/ci/docs-only.mjs merge` compares the event base and head after checking both parents of the checked-out merge commit. It also checks the merge tree against its first parent. A unique merge base and a non-empty, complete diff are required. Only regular Markdown files at the root and regular Markdown or PNG, JPEG, GIF, SVG, WebP or AVIF files under `docs/` qualify. Deletions and both sides of renames count; symlinks, type or mode changes, other paths and formats require the full run. On a confirmed documentation-only change the job reports its reason in the log and summary and skips cache, installation, build, lint and unit tests. Pushes to `main` always run them. If history cannot be fetched or validated, the full run is used.
+
+The shared helper takes one argument, `merge` (CI's checked-out merge commit) or `head` (a checked-out PR head), and reads the event from `GITHUB_EVENT_PATH`. It writes exactly `docs` or `full` to standard output and exits successfully. Invalid arguments, missing data or objects, shallow history, multiple merge bases, empty or unparseable diffs, and Git errors produce `full`. The caller must likewise fall back to `full` if the helper cannot run. The `head` mode verifies the checkout against the event head and uses the same merge-base-to-head comparison; it does not fetch history itself. The preview job uses this mode after fetching the base: confirmed documentation-only changes remove any existing preview and skip deployment, with the reason in the log and summary. Otherwise the normal deployment uses the event base commit to select acceptance cases. Integration workflows are unchanged.
+
 ## `ubuntu-latest` (job container)
 
 - `ci.yml`, `pr-release-label.yml` and `release.yml` run in the image `node:24-bookworm`; Node is not downloaded on every run. `jq` is missing from the image; JSON is read with `node -p`.

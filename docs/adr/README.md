@@ -46,3 +46,4 @@ Format and process: [0001](0001-adrs-as-markdown-in-the-repo.md). Create new ADR
 | [0040](0040-runs-of-the-integration-workflow-one-at-a-time.md) | The runs of the integration workflow execute one at a time in one concurrency group | accepted |
 | [0041](0041-page-sync-content-only-scoped-runs.md) | Page sync: content-only scoped runs with full context | proposed |
 | [0042](0042-pull-requests-from-the-factory-fork.md) | Pull requests from the factory fork: release label check and preview run, no preview comment | accepted |
+| [0043](0043-skip-build-and-preview-for-documentation-only-pull-requests.md) | Skip build and preview for documentation-only pull requests | proposed |

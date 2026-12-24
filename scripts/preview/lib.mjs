@@ -180,7 +180,7 @@ export function renderComment(info) {
 		const fence = '`'.repeat(Math.max(3, ...[...String(error).matchAll(/`+/g)].map((m) => m[0].length + 1)));
 		lines.push('The deployment failed. Nothing was deployed.', '', fence, error, fence);
 	} else if (status === 'removed') {
-		lines.push('The pull request is closed or merged, so its preview environment was removed.');
+		lines.push('The preview environment was removed.');
 	}
 
 	const run = `[Workflow run](${runUrl})`;
