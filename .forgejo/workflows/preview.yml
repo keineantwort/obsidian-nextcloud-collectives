@@ -81,7 +81,7 @@ jobs:
             fi
           fi
           if [ "$result" = docs ]; then
-            echo "Documentation-only pull request: preview removed; deployment skipped."
+            echo "Documentation-only pull request detected."
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           else
             echo "Full preview deployment required."
@@ -95,11 +95,19 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
           PREVIEW_COMMENT: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-        run: node scripts/preview/preview.mjs teardown
-
-      - name: Summarize documentation-only changes
-        if: steps.changes.outputs.docs_only == 'true'
-        run: echo "Documentation-only pull request: preview removed; deployment skipped." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -e
+          case "$PR" in
+            [1-9]|[1-9][0-9]|[1-9][0-9][0-9])
+              node scripts/preview/preview.mjs teardown
+              echo "Documentation-only pull request: preview removed; deployment skipped."
+              echo "Documentation-only pull request: preview removed; deployment skipped." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "Documentation-only pull request: preview removal and deployment skipped (PR number outside 1–999)."
+              echo "Documentation-only pull request: preview removal and deployment skipped (PR number outside 1–999)." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
 
       - name: Deploy the preview
         if: steps.changes.outputs.docs_only != 'true'
