@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path';
 import { it } from 'vitest';
 
 const workflow = readFileSync(new URL('../../.forgejo/workflows/preview.yml', import.meta.url), 'utf8');
-const removalStep = workflow.match(/^      - name: Remove preview for documentation-only changes\r?\n((?: {8}[^\n]*\n)*)/m)?.[1];
-const removalScript = removalStep?.match(/^        run: \|\r?\n((?: {10}[^\n]*\n)+)/m)?.[1];
+const removalStep = workflow.match(/^ {6}- name: Remove preview for documentation-only changes\r?\n((?: {8}[^\n]*\n)*)/m)?.[1];
+const removalScript = removalStep?.match(/^ {8}run: \|\r?\n((?: {10}[^\n]*\n)+)/m)?.[1];
 const removed = 'Documentation-only pull request: preview removed; deployment skipped.\n';
 const skipped = 'Documentation-only pull request: preview removal and deployment skipped (PR number outside 1–999).\n';
 
