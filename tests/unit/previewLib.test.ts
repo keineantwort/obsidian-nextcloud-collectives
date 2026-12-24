@@ -276,8 +276,20 @@ describe('renderComment', () => {
 		expect(render({ ...base, status: 'deploying' })).not.toContain(base.ncPassword);
 	});
 
-	it('says that the preview was removed when removed', () => {
-		expect(render({ ...base, status: 'removed' })).toContain('Vorschau entfernt');
+	it.each([
+		['teardown on an open or closed pull request', sha, `Commit \`${sha}\` · `],
+		['cleanup of a closed pull request', '', ''],
+	])('renders a neutral removal comment for %s', (_source, commitSha, commitLink) => {
+		const out = render({ ...base, status: 'removed', sha: commitSha });
+
+		expect(out).toBe([
+			commentMarker,
+			'### PR preview: removed (Vorschau entfernt)',
+			'',
+			'The preview environment was removed.',
+			'',
+			`${commitLink}[Workflow run](${base.runUrl})`,
+		].join('\n'));
 	});
 
 	it('never contains the Nextcloud password when removed', () => {
