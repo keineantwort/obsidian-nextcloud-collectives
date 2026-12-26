@@ -25,7 +25,7 @@ describe('decideRelease', () => {
 	it('fails a completely published version when started by hand', () => {
 		const result = decide({ ...onForgejo, event: 'workflow_dispatch' });
 		expect(result.action).toBe('fail');
-		expect(result.reason).toMatch(/investigate/i);
+		expect(result.reason).toMatch(/raise the version/i);
 		expect(result.reason).toContain('1.2.3');
 	});
 
@@ -36,7 +36,7 @@ describe('decideRelease', () => {
 		expect(decide({ ...unpublished, githubRelease: true }).action).toBe('release');
 	});
 
-	it('fails a partial publication in both start modes and requires investigation', () => {
+	it('fails a partial publication in both start modes and names the leftovers to delete by hand', () => {
 		for (const event of ['push', 'workflow_dispatch']) {
 			const withoutGithub = decide({ ...onForgejo, event, mirror: true });
 			expect(withoutGithub.action).toBe('fail');
@@ -47,7 +47,7 @@ describe('decideRelease', () => {
 			const onlyGithub = decide({ ...unpublished, event, mirror: true, githubRelease: true });
 			expect(onlyGithub.action).toBe('fail');
 			expect(onlyGithub.reason).toMatch(/existing: GitHub release/);
-			expect(withoutGithub.reason).toMatch(/investigate the existing objects and their ownership/i);
+			expect(withoutGithub.reason).toMatch(/delete the leftovers by hand/i);
 		}
 	});
 });

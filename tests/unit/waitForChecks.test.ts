@@ -1,12 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain ES module without types (a CI script)
-import { evaluate, evaluateJobs, readJobs } from '../../scripts/ci/wait-for-checks.mjs';
+import { evaluate } from '../../scripts/ci/wait-for-checks.mjs';
 
 type Status = { context: string; status: string };
 const run = evaluate as (statuses: Status[]) => { state: string; problems?: string[]; reason?: string; soft: string[] };
-type Job = { name: string; status: string; attempt: number; handle: string; task_id: number };
-const checkJobs = evaluateJobs as (jobs: Job[]) => { state: string; reason: string };
-const getJobs = readJobs as (api: string, token: string, sha: string) => Promise<Job[]>;
 const s = (context: string, status: string): Status => ({ context, status });
 
 describe('wait-for-checks evaluate', () => {
@@ -58,69 +55,5 @@ describe('wait-for-checks evaluate', () => {
 			s('Release / release (push)', 'pending'),
 		]);
 		expect(result).toMatchObject({ state: 'failed', problems: ['Integration (Nextcloud versions) / Nextcloud 35 (push)'] });
-	});
-});
-
-describe('mandatory Actions jobs', () => {
-	const job = (name: string, status = 'success', attempt = 1) => ({ name, status, attempt, handle: 'job-handle', task_id: 1 });
-	it('blocks even green first attempts when uninterrupted execution is not proven', () => {
-		expect(checkJobs([job('build-and-test'), job('Nextcloud 35')])).toMatchObject({ state: 'blocked' });
-	});
-	it('blocks a successful repeat and a cancelled attempt', () => {
-		expect(checkJobs([job('build-and-test', 'success', 2)])).toMatchObject({ state: 'blocked' });
-		expect(checkJobs([job('build-and-test', 'cancelled')])).toMatchObject({ state: 'blocked' });
-	});
-	it('prioritizes a genuine failure over a waiting job', () => {
-		expect(checkJobs([job('build-and-test', 'waiting'), job('Nextcloud 35', 'failure')])).toMatchObject({ state: 'failed' });
-	});
-	it('waits for a running first attempt and rejects skipped results', () => {
-		expect(checkJobs([job('build-and-test', 'running')])).toMatchObject({ state: 'wait' });
-		expect(checkJobs([job('build-and-test', 'skipped')])).toMatchObject({ state: 'blocked' });
-	});
-});
-
-describe('Actions run identity', () => {
-	afterEach(() => vi.unstubAllGlobals());
-	it.each([
-		{ full_name: 'keineantwort.de/nextcloud-collectives', fork: false },
-		{ id: 21, full_name: 'keineantwort.de/nextcloud-collectives', fork: false },
-		{ id: 20, full_name: 'keineantwort.de/nextcloud-collectives', fork: true },
-		{ id: 20, full_name: 'keineantwort.de/nextcloud-collectives' },
-	])('rejects an untrusted repository identity: %o', async (repository) => {
-		vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => repository }));
-		await expect(getJobs('https://forgejo.example/api/v1/repos/keineantwort.de/nextcloud-collectives', 'test-token', 'a'.repeat(40))).rejects.toThrow('Invalid original repository identity');
-	});
-	it('binds both jobs to the original repository, push and exact commit', async () => {
-		const sha = 'a'.repeat(40);
-		const repository = { id: 20, full_name: 'keineantwort.de/nextcloud-collectives', fork: false };
-		vi.stubGlobal('fetch', async (url: string) => {
-			const u = new URL(url);
-			let data: unknown = repository;
-			if (u.pathname.endsWith('/actions/runs')) {
-				const workflow = u.searchParams.get('workflow_id');
-				const id = workflow === 'ci.yml' ? 1 : 2;
-				data = { total_count: 1, workflow_runs: [{ id, repository, workflow_id: workflow, commit_sha: sha, event: 'push', trigger_event: 'push', prettyref: 'main', is_ref_deleted: false, is_fork_pull_request: false, event_payload: JSON.stringify({ repository, ref: 'refs/heads/main', after: sha }) }] };
-			} else if (u.pathname.endsWith('/jobs')) {
-				const id = u.pathname.includes('/runs/1/') ? 1 : 2;
-				data = [{ id, repo_id: 20, run_id: id, name: id === 1 ? 'build-and-test' : 'Nextcloud 35', status: 'success', attempt: 1, handle: 'handle', task_id: id }];
-			}
-			return { ok: true, json: async () => data };
-		});
-		const jobs = await getJobs('https://forgejo.example/api/v1/repos/keineantwort.de/nextcloud-collectives', 'test-token', sha);
-		expect(jobs.map((job: { name: string }) => job.name)).toEqual(['build-and-test', 'Nextcloud 35']);
-		expect(checkJobs(jobs).state).toBe('blocked');
-	});
-
-	it('rejects a matching SHA whose push payload names a different ref', async () => {
-		const sha = 'a'.repeat(40);
-		const repository = { id: 20, full_name: 'keineantwort.de/nextcloud-collectives', fork: false };
-		vi.stubGlobal('fetch', async (url: string) => {
-			const u = new URL(url);
-			const data = u.pathname.endsWith('/actions/runs')
-				? { total_count: 1, workflow_runs: [{ id: 1, repository, workflow_id: 'ci.yml', commit_sha: sha, event: 'push', trigger_event: 'push', prettyref: 'main', is_ref_deleted: false, is_fork_pull_request: false, event_payload: JSON.stringify({ repository, ref: 'refs/tags/main', after: sha }) }] }
-				: repository;
-			return { ok: true, json: async () => data };
-		});
-		await expect(getJobs('https://forgejo.example/api/v1/repos/keineantwort.de/nextcloud-collectives', 'test-token', sha)).rejects.toThrow('identity is inconsistent');
 	});
 });

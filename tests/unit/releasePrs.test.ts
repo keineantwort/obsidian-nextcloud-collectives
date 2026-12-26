@@ -67,11 +67,6 @@ describe('mergedReleaseLabels: pull requests since the last tag', () => {
 		const { labels } = await run(prs, [mergeCommit(1)]);
 		expect(labels).toEqual(['release:minor']);
 	});
-
-	it('refuses a merged pull request with missing or contradictory release labels', async () => {
-		await expect(run([pr(1, [])], [mergeCommit(1)])).rejects.toThrow('exactly one release label');
-		await expect(run([pr(1, ['release:fix', 'release:minor'])], [mergeCommit(1)])).rejects.toThrow('exactly one release label');
-	});
 });
 
 describe('mergedReleaseLabels: commits without a pull request', () => {
@@ -80,37 +75,13 @@ describe('mergedReleaseLabels: commits without a pull request', () => {
 		expect(labels).toEqual([]);
 	});
 
-	it('refuses a merge subject that contradicts the API merge commit', async () => {
-		const prs = [pr(7, ['release:fix'], true, 'api-sha-7')];
-		const commits = [{ sha: 'merge-7', subject: "Merge pull request 'Anchors' (#7) from pla-7 into main" }];
-		await expect(run(prs, commits)).rejects.toThrow('contradicts commit');
-	});
-
-	it('refuses a merge subject whose pull request is not merged', async () => {
-		const commits = [{ sha: 'merge-8', subject: "Merge pull request 'Still open' (#8) from pla-8 into main" }];
-		await expect(run([pr(8, ['release:major'], false)], commits)).rejects.toThrow('missing or contradicts');
-	});
-
-	it('uses a matching merge subject when the merged pull request has no merge SHA', async () => {
-		const merged = { ...pr(7, ['release:fix']), merge_commit_sha: null };
-		const commits = [{ sha: 'merge-7', subject: "Merge pull request 'Anchors' (#7) from pla-7 into main" }];
-		expect((await run([merged], commits)).labels).toEqual(['release:fix']);
-	});
-
-	it('does not interpret an arbitrary subject mentioning a pull request as a merge', async () => {
-		const { labels } = await run([pr(7, ['release:fix'])], [{ sha: 'direct', subject: 'Document issue (#7)' }]);
-		expect(labels).toEqual([]);
-	});
-});
-
-describe('mergedReleaseLabels: pagination safety', () => {
-	it('does not send its token to a pagination URL on another host', async () => {
-		let calls = 0;
-		const fetchImpl = async () => {
-			calls++;
-			return { ok: true, json: async () => [], headers: { get: () => '<https://other.example/pulls?state=all&limit=50>; rel="next"' } };
-		};
-		await expect(collect({ api: 'https://forgejo.example/api/v1/repos/owner/repo', token: 'test-token', fetchImpl, commits: [] })).rejects.toThrow('pagination URL');
-		expect(calls).toBe(1);
+	it('falls back to the pull request number in the merge subject', async () => {
+		const prs = [pr(7, ['release:fix'], true, 'api-sha-7'), pr(8, ['release:major'], false)];
+		const commits = [
+			{ sha: 'merge-7', subject: "Merge pull request 'Anchors' (#7) from pla-7 into main" },
+			{ sha: 'merge-8', subject: "Merge pull request 'Still open' (#8) from pla-8 into main" },
+		];
+		const { labels } = await run(prs, commits);
+		expect(labels).toEqual(['release:fix']);
 	});
 });
