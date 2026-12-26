@@ -51,6 +51,21 @@ jobs:
           echo "Release blocked: check history and exclusion of concurrent job changes are not verified (ONC-96)." >&2
           exit 1
 
+      # This remains unreachable while the safety hold above is active. The lock only coordinates cooperating
+      # publishers; a failure or interrupted run deliberately leaves it for investigation.
+      - name: Acquire publisher lock
+        env:
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}"
+          cp scripts/ci/release-lock.sh "$RUNNER_TEMP/release-lock.sh"
+          cp scripts/ci/check-publication.mjs "$RUNNER_TEMP/check-publication.mjs"
+          OWNER=$(bash "$RUNNER_TEMP/release-lock.sh" acquire)
+          echo "LOCK_OWNER=${OWNER}" >> "$GITHUB_ENV"
+
       # A queued run may have been started by an older push. Decide from one freshly fetched main, not the event SHA.
       - name: Refresh main and tags
         run: |
@@ -74,6 +89,17 @@ jobs:
           MIRROR_REPO: ${{ vars.MIRROR_GITHUB_REPO }}
           MIRROR_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
         run: |
+          # Verify an existing complete publication against a fresh build and notes from its exact commit.
+          # A failed check leaves the lock in place and the run stops; no repair is attempted.
+          verify_existing() {
+            local commit="$1" version="$2"
+            git checkout --detach "$commit"
+            npm ci --prefer-offline --no-audit --no-fund
+            npm run build
+            node scripts/release-notes.mjs "$version" "$commit" > release.json
+            VERSION="$version" PUBLISH_COMMIT="$commit" VERIFY_FILES=1 node "$RUNNER_TEMP/check-publication.mjs"
+            git checkout --detach "$BASE_COMMIT"
+          }
           # Anchor: the nearest reachable pure x.y.z tag. Without one decideBump fails with an explanation.
           LAST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
           if [ -n "$LAST_TAG" ] && ! printf '%s\n' "$LAST_TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -81,6 +107,12 @@ jobs:
             LAST_TAG=""
           fi
           if [ -n "$LAST_TAG" ] && [ "$VERSION" = "$LAST_TAG" ]; then
+            # A tag may exist while one target or an asset is missing. Never advance past such a partial release.
+            ANCHOR_COMMIT=$(git rev-list -n 1 "refs/tags/${LAST_TAG}")
+            test "$(git log -1 --format=%s "$ANCHOR_COMMIT")" = "Release ${LAST_TAG}"
+            ANCHOR_STATE=$(VERSION="$VERSION" PUBLISH_COMMIT="$ANCHOR_COMMIT" node "$RUNNER_TEMP/check-publication.mjs")
+            node -e 'const s = JSON.parse(process.argv[1]); if (!s.forgejo || (process.env.MIRROR_REPO && !s.github)) process.exit(1)' "$ANCHOR_STATE"
+            verify_existing "$ANCHOR_COMMIT" "$LAST_TAG"
             # release-prs.mjs prints the label names as a JSON array; label names are data and are passed through
             # unchanged to decideBump (ADR 0039) – never joined on commas and never split on them.
             LABELS_JSON=$(TOKEN="$FORGEJO_TOKEN" node scripts/release-prs.mjs "$LAST_TAG")
@@ -114,29 +146,24 @@ jobs:
           echo "This run works towards version ${TARGET} (${BUMP_ACTION})."
           # The publication decision on the target version: nothing published yet is released after the checks, a
           # complete publication never happens twice, a partial one fails and names the leftovers to delete by hand.
-          TAG=0
-          FORGEJO_RELEASE=0
-          GITHUB_RELEASE=0
-          MIRROR=0
-          if git rev-parse -q --verify "refs/tags/${TARGET}" >/dev/null; then
-            echo "Tag ${TARGET} exists already."
-            TAG=1
+          # Existing objects must be complete and target this exact version commit on every configured target.
+          EXPECTED_COMMIT="$HUNG_COMMIT"
+          if [ "$BUMP_ACTION" = "none" ]; then
+            EXPECTED_COMMIT=$(git rev-list -n 1 "refs/tags/${TARGET}")
+            test "$(git log -1 --format=%s "$EXPECTED_COMMIT")" = "Release ${TARGET}"
           fi
-          CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/releases/tags/${TARGET}")
-          case "$CODE" in
-            404) ;;
-            200) echo "Forgejo release ${TARGET} exists already."; FORGEJO_RELEASE=1 ;;
-            *) echo "Unexpected HTTP ${CODE} when looking for the Forgejo release ${TARGET}." >&2; exit 1 ;;
-          esac
-          if [ -n "$MIRROR_REPO" ]; then
-            MIRROR=1
-            CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${MIRROR_TOKEN}" \
-              -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${MIRROR_REPO}/releases/tags/${TARGET}")
-            case "$CODE" in
-              404) ;;
-              200) echo "GitHub release ${TARGET} exists already."; GITHUB_RELEASE=1 ;;
-              *) echo "Unexpected HTTP ${CODE} when looking for the GitHub release ${TARGET}." >&2; exit 1 ;;
-            esac
+          STATE=$(VERSION="$TARGET" PUBLISH_COMMIT="$EXPECTED_COMMIT" node "$RUNNER_TEMP/check-publication.mjs")
+          FORGEJO_RELEASE=$(node -p 'Number(JSON.parse(process.argv[1]).forgejo)' "$STATE")
+          GITHUB_RELEASE=$(node -p 'Number(JSON.parse(process.argv[1]).github)' "$STATE")
+          TAG="$FORGEJO_RELEASE"
+          MIRROR=0
+          if [ -n "$MIRROR_REPO" ]; then MIRROR=1; fi
+          if [ "$FORGEJO_RELEASE" = 1 ] && [ "$BUMP_ACTION" = "publish" ]; then
+            verify_existing "$EXPECTED_COMMIT" "$TARGET"
+          fi
+          if [ "$BUMP_ACTION" = "none" ] && [ "$FORGEJO_RELEASE" != 1 ]; then
+            echo "Current version is not completely published; refusing to skip." >&2
+            exit 1
           fi
           ACTION=$(node scripts/release-decision.mjs "${EVENT}" "${TARGET}" "$TAG" "$FORGEJO_RELEASE" "$GITHUB_RELEASE" "$MIRROR")
           echo "action=${ACTION}" >> "$GITHUB_OUTPUT"
@@ -296,3 +323,34 @@ jobs:
               --data-binary "@${f}" \
               "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${f}"
           done
+
+      - name: Verify published version on both targets
+        if: steps.decide.outputs.action == 'release'
+        env:
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          MIRROR_REPO: ${{ vars.MIRROR_GITHUB_REPO }}
+          MIRROR_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
+        run: |
+          STATE=$(VERIFY_FILES=1 node "$RUNNER_TEMP/check-publication.mjs")
+          node -e 'const s = JSON.parse(process.argv[1]); if (!s.forgejo || (process.env.MIRROR_REPO && !s.github)) process.exit(1)' "$STATE"
+
+      - name: Refresh main after publication
+        if: steps.decide.outputs.action == 'release'
+        run: |
+          git fetch --tags origin refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$PUBLISH_COMMIT" refs/remotes/origin/main
+          if [ "$(git rev-parse refs/remotes/origin/main)" != "$PUBLISH_COMMIT" ]; then
+            echo "Later commits remain on main; the next scheduled reconciliation will process them."
+          fi
+
+      # Release only on a fully successful run. Failed or cancelled runs retain the lock for investigation.
+      - name: Release publisher lock
+        env:
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          AUTH=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$AUTH"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}"
+          bash "$RUNNER_TEMP/release-lock.sh" release "$LOCK_OWNER"
