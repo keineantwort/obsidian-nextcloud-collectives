@@ -200,8 +200,13 @@ jobs:
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: |
-          node scripts/bump-version.mjs "${VERSION}"
-          npm run release:check
+          (
+            unset FORGEJO_TOKEN
+            node scripts/bump-version.mjs "${VERSION}"
+            npm run release:check
+            git -c user.name="Release workflow" -c user.email="release@users.noreply.home.msc.wtf" \
+              commit -m "Release ${VERSION}" -- manifest.json package.json package-lock.json versions.json CHANGELOG.md
+          )
           # The push authenticates with the RELEASE_TOKEN under a fixed identity: Forgejo reads the password side of
           # a basic credential as the access token and ignores the username (tokenFromAuthorizationBasic in
           # services/auth/method/util.go, reached first on Git routes through buildGitAuthGroup in
@@ -212,8 +217,6 @@ jobs:
           # print it).
           AUTH=$(printf 'x-access-token:%s' "${FORGEJO_TOKEN}" | base64 | tr -d '\n')
           echo "::add-mask::${AUTH}"
-          git -c user.name="Release workflow" -c user.email="release@users.noreply.home.msc.wtf" \
-            commit -m "Release ${VERSION}" -- manifest.json package.json package-lock.json versions.json CHANGELOG.md
           if ! git -c "http.extraheader=Authorization: Basic ${AUTH}" push --porcelain origin HEAD:main > "$RUNNER_TEMP/version-push.out"; then
             # Only an explicit non-fast-forward rejection plus a confirmed advancing main proves the push lost.
             awk -F '\t' '$1 == "!" && $2 == "HEAD:refs/heads/main" && ($3 == "[rejected] (fetch first)" || $3 == "[rejected] (non-fast-forward)") { found++ } END { exit !(NR == 3 && found == 1) }' "$RUNNER_TEMP/version-push.out" || { echo "Push result is ambiguous; retain the lock." >&2; exit 1; }
