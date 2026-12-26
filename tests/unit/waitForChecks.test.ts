@@ -70,6 +70,29 @@ describe('mandatory Actions jobs', () => {
 		expect(checkJobs([job('build-and-test', 'success', 2)])).toMatchObject({ state: 'blocked' });
 		expect(checkJobs([job('build-and-test', 'cancelled')])).toMatchObject({ state: 'blocked' });
 	});
+	it('blocks after an observed cancellation even when the same attempt later appears green', () => {
+		const ci = job('build-and-test');
+		const integration = job('Nextcloud 35');
+		expect(checkJobs([ci, { ...integration, status: 'cancelled' }])).toMatchObject({
+			state: 'blocked', reason: 'cancelled or repeated mandatory job: Nextcloud 35',
+		});
+		expect(checkJobs([ci, integration])).toMatchObject({
+			state: 'blocked', reason: 'successful first attempts do not prove an uninterrupted job history',
+		});
+	});
+
+	it('waits for the delayed integration job and still requires history when it turns green', () => {
+		const ci = job('build-and-test');
+		expect(checkJobs([ci, job('Nextcloud 35', 'waiting')])).toMatchObject({ state: 'wait' });
+		expect(checkJobs([ci, job('Nextcloud 35')])).toMatchObject({ state: 'blocked' });
+	});
+
+	it('reports a genuine failure even if the other mandatory job was cancelled', () => {
+		expect(checkJobs([job('build-and-test', 'cancelled'), job('Nextcloud 35', 'failure')])).toMatchObject({
+			state: 'failed', reason: 'mandatory job failed: Nextcloud 35',
+		});
+	});
+
 	it('prioritizes a genuine failure over a waiting job', () => {
 		expect(checkJobs([job('build-and-test', 'waiting'), job('Nextcloud 35', 'failure')])).toMatchObject({ state: 'failed' });
 	});

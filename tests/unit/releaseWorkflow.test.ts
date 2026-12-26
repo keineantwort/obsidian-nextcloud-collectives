@@ -31,6 +31,27 @@ describe('ONC-96 release safety hold', () => {
 		expect(step).toMatch(/exit 1/);
 	});
 
+	it('requires the safety hold before either publisher or the lock can write', () => {
+		const hold = workflow.indexOf('      - name: Stop while release safety is unverified');
+		for (const marker of ['Acquire publisher lock', 'Bump the version files', 'Create Forgejo tag', 'Create GitHub release']) {
+			const at = workflow.indexOf(`      - name: ${marker}`);
+			expect(at, marker).toBeGreaterThan(hold);
+			const body = workflow.slice(at, workflow.indexOf('\n      - name:', at + 1));
+			expect(body, marker).not.toMatch(/always\(\)|failure\(\)|continue-on-error/);
+		}
+	});
+
+	it('pins the checkout before cache, install, notes, build and either publication', () => {
+		const checkout = workflow.indexOf('      - name: Check out the version commit');
+		const step = workflow.slice(checkout, workflow.indexOf('\n      - uses: actions/cache', checkout));
+		expect(checkout).toBeGreaterThan(workflow.indexOf('      - name: Wait for the checks of the version commit'));
+		expect(step).toContain('git checkout --detach "${PUBLISH_COMMIT}"');
+		for (const marker of ['uses: actions/cache', 'name: Install dependencies', 'name: Prepare the release description',
+			'name: Build, lint and test', 'name: Create Forgejo tag', 'name: Create GitHub release']) {
+			expect(workflow.indexOf(`      - ${marker}`), marker).toBeGreaterThan(checkout);
+		}
+	});
+
 	it('leaves uncertain partial publications for investigation instead of deleting them', () => {
 		expect(workflow).not.toContain('ROLLBACK_FORGEJO');
 		expect(workflow).not.toContain('ROLLBACK_GITHUB');
