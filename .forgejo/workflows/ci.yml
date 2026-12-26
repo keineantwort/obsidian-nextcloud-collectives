@@ -90,21 +90,32 @@ jobs:
           echo "::add-mask::$AUTH"
           REMOTE="https://github.com/${REPO}.git"
           fetch_mirror() {
-            git -c "http.extraheader=Authorization: Basic ${AUTH}" fetch --no-tags "$REMOTE" +refs/heads/main:refs/remotes/mirror/main
+            local status
+            if git -c "http.extraheader=Authorization: Basic ${AUTH}" ls-remote --exit-code --heads "$REMOTE" refs/heads/main >/dev/null; then
+              git -c "http.extraheader=Authorization: Basic ${AUTH}" fetch --no-tags "$REMOTE" +refs/heads/main:refs/remotes/mirror/main
+            else
+              status=$?
+              [ "$status" -eq 2 ] || { echo "Cannot read GitHub main (status $status)." >&2; return 1; }
+              return 2
+            fi
           }
-          fetch_mirror
-          if git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main; then
-            echo "GitHub main already contains this commit."
-          else
+          if fetch_mirror; then
+            if git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main; then
+              echo "GitHub main already contains this commit."
+              exit 0
+            fi
             if ! git merge-base --is-ancestor refs/remotes/mirror/main "$GITHUB_SHA"; then
               echo "GitHub main diverged from the commit to mirror." >&2
               exit 1
             fi
-            if ! git -c "http.extraheader=Authorization: Basic ${AUTH}" push "$REMOTE" "${GITHUB_SHA}:refs/heads/main"; then
-              fetch_mirror
-              git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main || {
-                echo "Mirror push failed and GitHub main does not contain this commit." >&2
-                exit 1
-              }
+          else
+            status=$?
+            [ "$status" -eq 2 ] || exit 1
+            echo "GitHub main is absent; attempting initial fast-forward push."
+          fi
+          if ! git -c "http.extraheader=Authorization: Basic ${AUTH}" push "$REMOTE" "${GITHUB_SHA}:refs/heads/main"; then
+            if ! fetch_mirror || ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main; then
+              echo "Mirror push failed and GitHub main does not contain this commit." >&2
+              exit 1
             fi
           fi
