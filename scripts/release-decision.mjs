@@ -22,7 +22,7 @@ const SEMVER = /^\d+\.\d+\.\d+$/;
  * and `githubRelease` tell whether the tag, the Forgejo release and the GitHub release exist; `githubRelease` counts only
  * while `mirror` is on. Returns `{ action, reason }`: `release` (nothing of the version is published), `skip` (published
  * completely and started with a push), `fail` (published completely and started by hand, or published partly). `reason`
- * explains the decision and names what a partial state leaves to delete by hand.
+ * explains the decision and names the objects that require investigation in a partial state.
  */
 export function decideRelease({ event, version, tag, forgejoRelease, githubRelease, mirror }) {
 	const parts = [
@@ -41,9 +41,9 @@ export function decideRelease({ event, version, tag, forgejoRelease, githubRelea
 		if (event === 'push') {
 			return { action: 'skip', reason: `Version ${version} is published already (${published}). Runs started by a push end here successfully: changes without a new version in manifest.json are not shipped (docs/release.md).` };
 		}
-		return { action: 'fail', reason: `Version ${version} is published already (${published}). A run started by hand fails for a published version: raise the version in manifest.json (docs/release.md), or delete the old tag and release if it was a failed attempt.` };
+		return { action: 'fail', reason: `Version ${version} is published already (${published}). A run started by hand fails for a published version: investigate the publication state before taking further action (docs/release.md).` };
 	}
-	return { action: 'fail', reason: `Version ${version} is published partially (${listed}). Delete the leftovers by hand before the next run (docs/release.md): a failed rollback leaves this state, and a partial publication is never released automatically.` };
+	return { action: 'fail', reason: `Version ${version} is published partially (${listed}). Investigate the existing objects and their ownership before any repair (docs/release.md); a failed rollback can leave a partial publication, which is never released automatically.` };
 }
 
 /**

@@ -14,6 +14,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
 
 # Two runs at once would race for the same tag.
 concurrency:
@@ -41,6 +43,20 @@ jobs:
             echo "Release only from main, this run is on ${GITHUB_REF}. Choose the branch main in \"Run workflow\"." >&2
             exit 1
           fi
+
+      # ONC-96: neither a successful first attempt nor the publisher lock proves that a check was not cancelled or
+      # changed concurrently. Do not write a version, tag or release until those conditions are demonstrably met.
+      - name: Stop while release safety is unverified
+        run: |
+          echo "Release blocked: check history and exclusion of concurrent job changes are not verified (ONC-96)." >&2
+          exit 1
+
+      # A queued run may have been started by an older push. Decide from one freshly fetched main, not the event SHA.
+      - name: Refresh main and tags
+        run: |
+          git fetch --tags origin refs/heads/main:refs/remotes/origin/main
+          git checkout --detach refs/remotes/origin/main
+          echo "BASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Read the version from manifest.json
         run: echo "VERSION=$(node -p 'require("./manifest.json").version')" >> "$GITHUB_ENV"
@@ -92,7 +108,7 @@ jobs:
             TARGET="$VERSION"
             EVENT="push"
           fi
-          # Every later step (release files, version commit, tag, releases, rollback) works with the target version.
+          # Every later step (release files, version commit, tag and releases) works with the target version.
           echo "VERSION=${TARGET}" >> "$GITHUB_ENV"
           echo "This run works towards version ${TARGET} (${BUMP_ACTION})."
           # The publication decision on the target version: nothing published yet is released after the checks, a
@@ -128,18 +144,18 @@ jobs:
       # make every push on main red. In the bump path this checks the state before the raise, the raised files are
       # checked again in the bump step below.
       - name: Check that manifest.json, package.json and versions.json agree, and CHANGELOG.md describes the version
-        if: steps.decide.outputs.action == 'release'
+        if: steps.decide.outputs.action == 'release' && steps.decide.outputs.bump_action == 'bump'
         run: node scripts/check-release.mjs
 
       # A release is built and shipped from a checked state only: the checks of the merge commit (CI, integration
       # tests, mirror) must be through first; a red one stops the run before anything is changed. "latest" and the
       # mirror may be red. Gives up after 60 minutes (scripts/ci/wait-for-checks.mjs).
       - name: Wait for the checks of this commit
-        if: steps.decide.outputs.action == 'release'
+        if: steps.decide.outputs.action == 'release' && steps.decide.outputs.bump_action == 'bump'
         env:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           TOKEN: ${{ github.token }}
-        run: node scripts/ci/wait-for-checks.mjs "${GITHUB_SHA}"
+        run: node scripts/ci/wait-for-checks.mjs "${BASE_COMMIT}"
 
       # Only after the green checks of the merge commit: raise the four version fields (manifest.json, package.json,
       # both package-lock.json fields, versions.json), rename "## Unreleased" to "## <version> – <date>" (UTC) and re-
@@ -179,6 +195,15 @@ jobs:
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
           TOKEN: ${{ github.token }}
         run: node scripts/ci/wait-for-checks.mjs "${PUBLISH_COMMIT}"
+
+      # The pending version may precede the commit that started this run. Build and describe the checked version itself.
+      - name: Check out the version commit
+        if: steps.decide.outputs.action == 'release'
+        run: |
+          test -n "${PUBLISH_COMMIT}"
+          git checkout --detach "${PUBLISH_COMMIT}"
+          test "$(git rev-parse HEAD)" = "${PUBLISH_COMMIT}"
+          npm run release:check
 
       # The npm cache needs the cache server of the runner (docs/ci-runner.md); without it the step only warns.
       - uses: actions/cache@v4
@@ -228,9 +253,6 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
         run: |
-          # From here on, the rollback step removes what this run created (the decision above guarantees that
-          # tag and release did not exist before).
-          echo "ROLLBACK_FORGEJO=1" >> "$GITHUB_ENV"
           # On an HTTP error, print status and server answer instead of failing silently.
           RESPONSE=$(curl -sS --fail-with-body -X POST \
             -H "Authorization: token ${FORGEJO_TOKEN}" \
@@ -252,7 +274,6 @@ jobs:
           TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
           REPO: ${{ vars.MIRROR_GITHUB_REPO }}
         run: |
-          echo "ROLLBACK_GITHUB=1" >> "$GITHUB_ENV"
           AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$AUTH"
           # The tag was created on the server by the Forgejo release on the version commit; the runner has it only
@@ -274,34 +295,3 @@ jobs:
               --data-binary "@${f}" \
               "https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${f}"
           done
-
-      # All or nothing: if a step fails (or the run is cancelled) after the tag was set, remove tag and release again, so
-      # that the next run does not stop at the existence check. Failures here only warn; the message names what is left.
-      - name: Roll back tag and release
-        if: failure() || cancelled()
-        env:
-          FORGEJO_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
-          MIRROR_REPO: ${{ vars.MIRROR_GITHUB_REPO }}
-          MIRROR_TOKEN: ${{ secrets.MIRROR_GITHUB_TOKEN }}
-        run: |
-          del() { # description, then the curl arguments; 204 and 404 count as removed
-            CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "${@:2}")
-            case "$CODE" in
-              204|404) echo "Rolled back: $1 (HTTP ${CODE})" ;;
-              *) echo "::warning::Could not remove $1 (HTTP ${CODE}); delete it by hand before the next release run." ;;
-            esac
-          }
-          if [ "${ROLLBACK_FORGEJO:-}" = 1 ]; then
-            del "Forgejo release ${VERSION}" -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/releases/tags/${VERSION}"
-            del "Forgejo tag ${VERSION}" -H "Authorization: token ${FORGEJO_TOKEN}" "${API}/tags/${VERSION}"
-          fi
-          if [ "${ROLLBACK_GITHUB:-}" = 1 ]; then
-            GH="https://api.github.com/repos/${MIRROR_REPO}"
-            RELEASE_ID=$(curl -sS -H "Authorization: Bearer ${MIRROR_TOKEN}" -H "Accept: application/vnd.github+json" "${GH}/releases/tags/${VERSION}" \
-              | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).id ?? ""' 2>/dev/null || true)
-            if [ -n "$RELEASE_ID" ]; then
-              del "GitHub release ${VERSION}" -H "Authorization: Bearer ${MIRROR_TOKEN}" -H "Accept: application/vnd.github+json" "${GH}/releases/${RELEASE_ID}"
-            fi
-            del "GitHub tag ${VERSION}" -H "Authorization: Bearer ${MIRROR_TOKEN}" -H "Accept: application/vnd.github+json" "${GH}/git/refs/tags/${VERSION}"
-          fi

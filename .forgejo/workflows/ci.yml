@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Keep every main push running, while retaining cancellation of superseded PR runs.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('ci-push-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -83,5 +88,23 @@ jobs:
         run: |
           AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$AUTH"
-          # No --force: if someone changed main on GitHub, the push fails instead of overwriting it.
-          git -c "http.extraheader=Authorization: Basic ${AUTH}" push "https://github.com/${REPO}.git" "${GITHUB_SHA}:refs/heads/main"
+          REMOTE="https://github.com/${REPO}.git"
+          fetch_mirror() {
+            git -c "http.extraheader=Authorization: Basic ${AUTH}" fetch --no-tags "$REMOTE" +refs/heads/main:refs/remotes/mirror/main
+          }
+          fetch_mirror
+          if git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main; then
+            echo "GitHub main already contains this commit."
+          else
+            if ! git merge-base --is-ancestor refs/remotes/mirror/main "$GITHUB_SHA"; then
+              echo "GitHub main diverged from the commit to mirror." >&2
+              exit 1
+            fi
+            if ! git -c "http.extraheader=Authorization: Basic ${AUTH}" push "$REMOTE" "${GITHUB_SHA}:refs/heads/main"; then
+              fetch_mirror
+              git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/mirror/main || {
+                echo "Mirror push failed and GitHub main does not contain this commit." >&2
+                exit 1
+              }
+            fi
+          fi

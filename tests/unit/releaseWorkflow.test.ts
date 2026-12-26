@@ -18,6 +18,26 @@ const cli = (event: string, tag: boolean, forgejoRelease: boolean, githubRelease
 
 const workflow = readFileSync(new URL('../../.forgejo/workflows/release.yml', import.meta.url), 'utf8');
 
+describe('ONC-96 release safety hold', () => {
+	it('stops every run before the version bump and either release can be written', () => {
+		const hold = workflow.indexOf('      - name: Stop while release safety is unverified');
+		const bump = workflow.indexOf('      - name: Bump the version files and push the version commit');
+		const forgejo = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
+		const step = workflow.slice(hold, workflow.indexOf('\n      - name:', hold + 1));
+		expect(hold).toBeGreaterThan(-1);
+		expect(bump).toBeGreaterThan(hold);
+		expect(forgejo).toBeGreaterThan(hold);
+		expect(step).not.toMatch(/^\s+if:/m);
+		expect(step).toMatch(/exit 1/);
+	});
+
+	it('leaves uncertain partial publications for investigation instead of deleting them', () => {
+		expect(workflow).not.toContain('ROLLBACK_FORGEJO');
+		expect(workflow).not.toContain('ROLLBACK_GITHUB');
+		expect(workflow).not.toMatch(/curl[^\n]*-X DELETE/);
+	});
+});
+
 describe('decideRelease: a new version', () => {
 	it('releases a version with none of tag, Forgejo release or GitHub release present', () => {
 		const result = decide(facts({}));
@@ -49,10 +69,10 @@ describe('decideRelease: a completely published version', () => {
 		expect(decide(facts({ ...published, mirror: true })).action).toBe('fail');
 	});
 
-	it('fails a manual run and tells the maintainer to raise the version', () => {
+	it('fails a manual run and asks the maintainer to investigate', () => {
 		const result = decide(facts({ ...published, event: 'workflow_dispatch' }));
 		expect(result.action).toBe('fail');
-		expect(result.reason).toMatch(/raise the version/i);
+		expect(result.reason).toMatch(/investigate/i);
 		expect(result.reason).toContain(VERSION);
 	});
 
@@ -79,7 +99,7 @@ describe('decideRelease: every partial publication state', () => {
 				expect(result.action).toBe('fail');
 				expect(result.reason).toContain(`existing: ${partial.existing}`);
 				expect(result.reason).toContain(`missing: ${partial.missing}`);
-				expect(result.reason).toMatch(/delete the leftovers by hand/i);
+				expect(result.reason).toMatch(/investigate the existing objects and their ownership/i);
 				expect(result.reason).toMatch(/failed rollback/i);
 			});
 		}
@@ -125,7 +145,7 @@ describe('release-decision.mjs CLI', () => {
 		const result = cli('workflow_dispatch', true, true, false, false);
 		expect(result.status).toBe(1);
 		expect(result.stdout.trim()).toBe('fail');
-		expect(result.stderr).toMatch(/raise the version/i);
+		expect(result.stderr).toMatch(/investigate/i);
 	});
 
 	it('exits 1 and names the leftovers for a partial publication', () => {
