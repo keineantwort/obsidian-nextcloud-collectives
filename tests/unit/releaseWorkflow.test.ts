@@ -297,3 +297,33 @@ describe('release.yml: the labels travel as a JSON array', () => {
 		expect(workflow.endsWith('\n'), 'release.yml must end with a newline').toBe(true);
 	});
 });
+
+it('skips all downstream release steps and the final unlock after a successful race recovery', () => {
+	const steps = workflow.split(/^ {6}- /m);
+	for (const marker of [
+		'name: Wait for the checks of the version commit',
+		'name: Check out the version commit',
+		'uses: actions/cache@v4',
+		'name: Install dependencies',
+		'name: Prepare the release description',
+		'name: Build, lint and test',
+		'name: Verify release files',
+		'name: Create Forgejo tag and release and upload the files',
+		'name: Create GitHub release and upload the files',
+		'name: Verify published version on both targets',
+		'name: Refresh main after publication',
+		'name: Release publisher lock',
+	]) {
+		const step = steps.find((block) => block.startsWith(marker + '\n'));
+		expect(step, marker).toMatch(/^ {8}if: .*steps\.bump\.outputs\.retry != 'true'/m);
+	}
+});
+
+it('does not inject writer credentials into ordinary install, notes or build steps', () => {
+	const steps = workflow.split(/^ {6}- /m);
+	for (const marker of ['Install dependencies', 'Prepare the release description', 'Build, lint and test']) {
+		const step = steps.find((block) => block.startsWith(`name: ${marker}\n`));
+		expect(step, marker).toBeDefined();
+		expect(step, marker).not.toMatch(/RELEASE_TOKEN|MIRROR_GITHUB_TOKEN|^ {8}env:/m);
+	}
+});

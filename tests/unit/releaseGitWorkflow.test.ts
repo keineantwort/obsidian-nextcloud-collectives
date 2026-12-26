@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -67,6 +67,35 @@ describe('CI mirror with a version commit followed by a merge', () => {
 		const later = mirror(second);
 		expect(later.status, later.stderr).toBe(0);
 		expect(remoteMain()).toBe(merge);
+	});
+
+	it('creates main on a readable empty mirror', () => {
+		const version = commit('Release 1.2.3');
+
+		const result = run(workflowRun('ci', 'Push main to GitHub'), { REPO: 'fixture/mirror', GITHUB_SHA: version });
+
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout).toContain('GitHub main is absent');
+		expect(remoteMain()).toBe(version);
+	});
+
+	it('stops on a mirror read error without attempting an initial push', () => {
+		const original = commit('Initial');
+		git('push', '-q', 'origin', 'main');
+		const version = commit('Release 1.2.3');
+		const readError = `git() {
+			if [[ "$*" == *"ls-remote"* ]]; then return 128; fi
+			command git "$@"
+		}`;
+
+		const result = run(readError + '\n' + workflowRun('ci', 'Push main to GitHub'), {
+			REPO: 'fixture/mirror', GITHUB_SHA: version,
+		});
+
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('Cannot read GitHub main (status 128)');
+		expect(result.stdout).not.toContain('attempting initial fast-forward push');
+		expect(remoteMain()).toBe(original);
 	});
 
 	it('accepts a rejected push when the competing push already mirrored a descendant', () => {
@@ -155,29 +184,132 @@ describe('release safety hold', () => {
 	});
 });
 
-describe('restart after a concurrent main push', () => {
-	it('leaves the winning merge on main and refreshes the next run to that commit', () => {
-		const original = commit('Original base');
+describe('version push and publisher lock after a concurrent main push', () => {
+	const ref = 'refs/heads/onc-release-lock';
+	const ownerOnRemote = () => git('--git-dir', remote, 'for-each-ref', '--format=%(objectname)', ref);
+	let runner: string;
+	let base: string;
+	let variables: Record<string, string>;
+	const acquire = () => run(workflowRun('release', 'Acquire publisher lock'), variables);
+	const copyScript = (source: string, destination: string) =>
+		copyFileSync(new URL(`../../scripts/${source}`, import.meta.url), destination);
+
+	beforeEach(() => {
+		runner = join(dir, 'runner');
+		mkdirSync(runner);
+		mkdirSync(join(work, 'scripts/ci'), { recursive: true });
+		for (const script of ['bump-version.mjs', 'ci/release-lock.sh', 'ci/check-publication.mjs']) {
+			copyScript(script, join(work, 'scripts', script));
+		}
+		writeFileSync(join(work, 'manifest.json'), '{"version":"1.2.2","minAppVersion":"1.11.4"}');
+		writeFileSync(join(work, 'package.json'), JSON.stringify({
+			version: '1.2.2',
+			scripts: { 'release:check': `test -z "\${FORGEJO_TOKEN+x}" && test "$(node -p 'require("./manifest.json").version')" = 1.2.3` },
+		}));
+		writeFileSync(join(work, 'package-lock.json'), '{"version":"1.2.2","packages":{"":{"version":"1.2.2"}}}');
+		writeFileSync(join(work, 'versions.json'), '{"1.2.2":"1.11.4"}');
+		writeFileSync(join(work, 'CHANGELOG.md'), '# Changelog\n\n## Unreleased\n\n- Fix.\n');
+		git('config', `url.${remote}.insteadOf`, 'https://forgejo.home.msc.wtf/keineantwort.de/nextcloud-collectives.git');
+		base = commit('Original base');
 		git('push', '-q', 'origin', 'main');
-		const candidate = commit('Release 1.2.3');
-		git('switch', '-qc', 'rival', original);
+		variables = {
+			BASE_COMMIT: base, VERSION: '1.2.3', RUNNER_TEMP: runner, FORGEJO_TOKEN: 'fixture',
+			GITHUB_ENV: join(runner, 'env'), GITHUB_OUTPUT: join(runner, 'output'),
+		};
+		const result = acquire();
+		expect(result.status, result.stderr).toBe(0);
+		variables.LOCK_OWNER = ownerOnRemote();
+		expect(readFileSync(join(runner, 'env'), 'utf8')).toBe(`LOCK_OWNER=${variables.LOCK_OWNER}\n`);
+	});
+
+	const advanceMain = () => {
+		git('switch', '-qc', 'rival', base);
 		commit('Follow-up PR');
-		git('switch', '-qc', 'new-main', original);
+		git('switch', '-qc', 'new-main', base);
 		git('merge', '-q', '--no-ff', 'rival', '-m', 'Merge follow-up PR');
 		const winner = git('rev-parse', 'HEAD');
 		git('push', '-q', 'origin', 'HEAD:main');
-		git('checkout', '-q', '--detach', candidate);
+		git('checkout', '-q', '--detach', base);
+		return winner;
+	};
+	const bump = (prefix = '') => run(prefix + '\n' + workflowRun('release', 'Bump the version files and push the version commit'), variables);
+	const output = () => readFileSync(join(runner, 'output'), 'utf8');
 
-		const lost = run('git push origin HEAD:main', {});
-		expect(lost.status).toBe(1);
+	it('releases its own lock after explicit rejection and starts the next run from the winning merge', () => {
+		const winner = advanceMain();
+
+		const result = bump();
+
+		expect(result.status, result.stderr).toBe(0);
+		expect(output()).toBe('retry=true\n');
+		expect(readFileSync(join(runner, 'env'), 'utf8')).not.toContain('PUBLISH_COMMIT');
 		expect(remoteMain()).toBe(winner);
+		expect(ownerOnRemote()).toBe('');
 		expect(git('--git-dir', remote, 'tag', '--list')).toBe('');
 
-		const output = join(dir, 'workflow-env');
-		const resumed = run(workflowRun('release', 'Refresh main and tags'), { GITHUB_ENV: output });
+		const reacquired = acquire();
+		expect(reacquired.status, reacquired.stderr).toBe(0);
+		expect(ownerOnRemote()).toMatch(/^[a-f0-9]{40}$/);
+		expect(ownerOnRemote()).not.toBe(variables.LOCK_OWNER);
+		const resumed = run(workflowRun('release', 'Refresh main and tags'), variables);
 		expect(resumed.status, resumed.stderr).toBe(0);
-		expect(readFileSync(output, 'utf8')).toBe(`BASE_COMMIT=${winner}\n`);
+		expect(readFileSync(join(runner, 'env'), 'utf8')).toContain(`BASE_COMMIT=${winner}\n`);
 		expect(git('rev-parse', 'HEAD')).toBe(winner);
+	});
+
+	it.each(['unclear response', 'no remote progress'])('retains the lock for %s', (scenario) => {
+		const winner = scenario === 'unclear response' ? advanceMain() : base;
+		const response = scenario === 'unclear response'
+			? 'printf "transport interrupted\\n"'
+			: 'printf "To fixture\\n!\\tHEAD:refs/heads/main\\t[rejected] (fetch first)\\nDone\\n"';
+
+		const result = bump(`git() {
+			if [[ "$*" == *"push --porcelain origin HEAD:main" ]]; then
+				${response}
+				return 1
+			fi
+			command git "$@"
+		}`);
+
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain(scenario === 'unclear response' ? 'Push result is ambiguous' : 'Remote state is ambiguous');
+		expect(ownerOnRemote()).toBe(variables.LOCK_OWNER);
+		expect(remoteMain()).toBe(winner);
+		expect(readFileSync(join(runner, 'env'), 'utf8')).not.toContain('PUBLISH_COMMIT');
+	});
+
+	it('retains the lock when Git cannot prove the rejected version is absent from the advancing main', () => {
+		const winner = advanceMain();
+		const unreadableAncestry = `git() {
+			if [[ "$1 $2 $3" == "merge-base --is-ancestor HEAD" ]]; then
+				echo "fatal: cannot read version commit ancestry" >&2
+				return 128
+			fi
+			command git "$@"
+		}`;
+
+		const result = bump(unreadableAncestry);
+
+		expect({ status: result.status, owner: ownerOnRemote(), main: remoteMain() }).toEqual({
+			status: 1, owner: variables.LOCK_OWNER, main: winner,
+		});
+	});
+
+	it('retains a newer owner even after an explicit rejection with confirmed progress', () => {
+		const winner = advanceMain();
+		const released = run(workflowRun('release', 'Release publisher lock'), variables);
+		expect(released.status, released.stderr).toBe(0);
+		const acquired = acquire();
+		expect(acquired.status, acquired.stderr).toBe(0);
+		const newer = ownerOnRemote();
+		expect(newer).not.toBe(variables.LOCK_OWNER);
+
+		const result = bump();
+
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain('Lock release failed or is ambiguous');
+		expect(ownerOnRemote()).toBe(newer);
+		expect(remoteMain()).toBe(winner);
 	});
 });
 
@@ -237,4 +369,40 @@ it('bundles later fix, minor and major merges into one new changelog section aft
 
 	expect(JSON.parse(node(notes, '2.0.0', nextVersion))).toMatchObject({ target_commitish: nextVersion, body: merged.join('\n') });
 	expect(JSON.parse(node(notes, '1.2.3', version))).toMatchObject({ target_commitish: version, body: '- Previously shipped fix.' });
+});
+
+it('rebuilds an existing version without writer tokens and verifies it with both tokens before restoring main', () => {
+	const decision = workflowRun('release', 'Decide whether to release this version');
+	const rebuild = decision.match(/^verify_existing\(\) \{[\s\S]*?^\}/m)?.[0];
+	if (!rebuild) throw new Error('Missing publication verification function');
+	const runner = join(dir, 'runner');
+	mkdirSync(runner);
+	mkdirSync(join(work, 'scripts'));
+	writeFileSync(join(work, 'scripts/release-notes.mjs'), [
+		'if (process.env.FORGEJO_TOKEN || process.env.MIRROR_TOKEN) process.exit(1);',
+		'console.log(JSON.stringify({ version: process.argv[2], commit: process.argv[3] }));',
+	].join('\n'));
+	const version = commit('Release 1.2.3');
+	const main = commit('Later merge');
+	writeFileSync(join(runner, 'check-publication.mjs'), [
+		'import { readFileSync } from "node:fs";',
+		'const e = process.env;',
+		'const notes = JSON.parse(readFileSync("release.json", "utf8"));',
+		'if (!e.FORGEJO_TOKEN || !e.MIRROR_TOKEN || e.VERIFY_FILES !== "1" || notes.commit !== e.PUBLISH_COMMIT || notes.version !== e.VERSION) process.exit(1);',
+		'console.log("Verified " + notes.commit);',
+	].join('\n'));
+	const fakeBuild = `npm() {
+		test -z "\${FORGEJO_TOKEN+x}\${MIRROR_TOKEN+x}" || return 1
+		test "$(git rev-parse HEAD)" = "$FIXTURE_VERSION" || return 1
+		printf '%s\\n' "$1" >> "$RUNNER_TEMP/build-stages"
+	}`;
+
+	const result = run(fakeBuild + '\n' + rebuild + '\nverify_existing "$FIXTURE_VERSION" 1.2.3', {
+		RUNNER_TEMP: runner, FIXTURE_VERSION: version, BASE_COMMIT: main, FORGEJO_TOKEN: 'fixture', MIRROR_TOKEN: 'fixture',
+	});
+
+	expect(result.status, result.stderr).toBe(0);
+	expect(readFileSync(join(runner, 'build-stages'), 'utf8')).toBe('ci\nrun\n');
+	expect(result.stdout).toContain(`Verified ${version}`);
+	expect(git('rev-parse', 'HEAD')).toBe(main);
 });
