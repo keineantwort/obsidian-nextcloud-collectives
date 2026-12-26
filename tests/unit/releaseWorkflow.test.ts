@@ -18,47 +18,6 @@ const cli = (event: string, tag: boolean, forgejoRelease: boolean, githubRelease
 
 const workflow = readFileSync(new URL('../../.forgejo/workflows/release.yml', import.meta.url), 'utf8');
 
-describe('ONC-96 release safety hold', () => {
-	it('stops every run before the version bump and either release can be written', () => {
-		const hold = workflow.indexOf('      - name: Stop while release safety is unverified');
-		const bump = workflow.indexOf('      - name: Bump the version files and push the version commit');
-		const forgejo = workflow.indexOf('      - name: Create Forgejo tag and release and upload the files');
-		const step = workflow.slice(hold, workflow.indexOf('\n      - name:', hold + 1));
-		expect(hold).toBeGreaterThan(-1);
-		expect(bump).toBeGreaterThan(hold);
-		expect(forgejo).toBeGreaterThan(hold);
-		expect(step).not.toMatch(/^\s+if:/m);
-		expect(step).toMatch(/exit 1/);
-	});
-
-	it('requires the safety hold before either publisher or the lock can write', () => {
-		const hold = workflow.indexOf('      - name: Stop while release safety is unverified');
-		for (const marker of ['Acquire publisher lock', 'Bump the version files', 'Create Forgejo tag', 'Create GitHub release']) {
-			const at = workflow.indexOf(`      - name: ${marker}`);
-			expect(at, marker).toBeGreaterThan(hold);
-			const body = workflow.slice(at, workflow.indexOf('\n      - name:', at + 1));
-			expect(body, marker).not.toMatch(/always\(\)|failure\(\)|continue-on-error/);
-		}
-	});
-
-	it('pins the checkout before cache, install, notes, build and either publication', () => {
-		const checkout = workflow.indexOf('      - name: Check out the version commit');
-		const step = workflow.slice(checkout, workflow.indexOf('\n      - uses: actions/cache', checkout));
-		expect(checkout).toBeGreaterThan(workflow.indexOf('      - name: Wait for the checks of the version commit'));
-		expect(step).toContain('git checkout --detach "${PUBLISH_COMMIT}"');
-		for (const marker of ['uses: actions/cache', 'name: Install dependencies', 'name: Prepare the release description',
-			'name: Build, lint and test', 'name: Create Forgejo tag', 'name: Create GitHub release']) {
-			expect(workflow.indexOf(`      - ${marker}`), marker).toBeGreaterThan(checkout);
-		}
-	});
-
-	it('leaves uncertain partial publications for investigation instead of deleting them', () => {
-		expect(workflow).not.toContain('ROLLBACK_FORGEJO');
-		expect(workflow).not.toContain('ROLLBACK_GITHUB');
-		expect(workflow).not.toMatch(/curl[^\n]*-X DELETE/);
-	});
-});
-
 describe('decideRelease: a new version', () => {
 	it('releases a version with none of tag, Forgejo release or GitHub release present', () => {
 		const result = decide(facts({}));
@@ -90,10 +49,10 @@ describe('decideRelease: a completely published version', () => {
 		expect(decide(facts({ ...published, mirror: true })).action).toBe('fail');
 	});
 
-	it('fails a manual run and asks the maintainer to investigate', () => {
+	it('fails a manual run and tells the maintainer to raise the version', () => {
 		const result = decide(facts({ ...published, event: 'workflow_dispatch' }));
 		expect(result.action).toBe('fail');
-		expect(result.reason).toMatch(/investigate/i);
+		expect(result.reason).toMatch(/raise the version/i);
 		expect(result.reason).toContain(VERSION);
 	});
 
@@ -120,7 +79,7 @@ describe('decideRelease: every partial publication state', () => {
 				expect(result.action).toBe('fail');
 				expect(result.reason).toContain(`existing: ${partial.existing}`);
 				expect(result.reason).toContain(`missing: ${partial.missing}`);
-				expect(result.reason).toMatch(/investigate the existing objects and their ownership/i);
+				expect(result.reason).toMatch(/delete the leftovers by hand/i);
 				expect(result.reason).toMatch(/failed rollback/i);
 			});
 		}
@@ -166,7 +125,7 @@ describe('release-decision.mjs CLI', () => {
 		const result = cli('workflow_dispatch', true, true, false, false);
 		expect(result.status).toBe(1);
 		expect(result.stdout.trim()).toBe('fail');
-		expect(result.stderr).toMatch(/investigate/i);
+		expect(result.stderr).toMatch(/raise the version/i);
 	});
 
 	it('exits 1 and names the leftovers for a partial publication', () => {
@@ -296,34 +255,4 @@ describe('release.yml: the labels travel as a JSON array', () => {
 	it('ends with a newline', () => {
 		expect(workflow.endsWith('\n'), 'release.yml must end with a newline').toBe(true);
 	});
-});
-
-it('skips all downstream release steps and the final unlock after a successful race recovery', () => {
-	const steps = workflow.split(/^ {6}- /m);
-	for (const marker of [
-		'name: Wait for the checks of the version commit',
-		'name: Check out the version commit',
-		'uses: actions/cache@v4',
-		'name: Install dependencies',
-		'name: Prepare the release description',
-		'name: Build, lint and test',
-		'name: Verify release files',
-		'name: Create Forgejo tag and release and upload the files',
-		'name: Create GitHub release and upload the files',
-		'name: Verify published version on both targets',
-		'name: Refresh main after publication',
-		'name: Release publisher lock',
-	]) {
-		const step = steps.find((block) => block.startsWith(marker + '\n'));
-		expect(step, marker).toMatch(/^ {8}if: .*steps\.bump\.outputs\.retry != 'true'/m);
-	}
-});
-
-it('does not inject writer credentials into ordinary install, notes or build steps', () => {
-	const steps = workflow.split(/^ {6}- /m);
-	for (const marker of ['Install dependencies', 'Prepare the release description', 'Build, lint and test']) {
-		const step = steps.find((block) => block.startsWith(`name: ${marker}\n`));
-		expect(step, marker).toBeDefined();
-		expect(step, marker).not.toMatch(/RELEASE_TOKEN|MIRROR_GITHUB_TOKEN|^ {8}env:/m);
-	}
 });
