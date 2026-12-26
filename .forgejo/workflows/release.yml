@@ -222,7 +222,14 @@ jobs:
             awk -F '\t' '$1 == "!" && $2 == "HEAD:refs/heads/main" && ($3 == "[rejected] (fetch first)" || $3 == "[rejected] (non-fast-forward)") { found++ } END { exit !(NR == 3 && found == 1) }' "$RUNNER_TEMP/version-push.out" || { echo "Push result is ambiguous; retain the lock." >&2; exit 1; }
             git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
             REMOTE_COMMIT=$(git rev-parse refs/remotes/origin/main)
-            [ "$REMOTE_COMMIT" != "$BASE_COMMIT" ] && git merge-base --is-ancestor "$BASE_COMMIT" "$REMOTE_COMMIT" && ! git merge-base --is-ancestor HEAD "$REMOTE_COMMIT" || { echo "Remote state is ambiguous; retain the lock." >&2; exit 1; }
+            [ "$REMOTE_COMMIT" != "$BASE_COMMIT" ] && git merge-base --is-ancestor "$BASE_COMMIT" "$REMOTE_COMMIT" || { echo "Remote state is ambiguous; retain the lock." >&2; exit 1; }
+            if git merge-base --is-ancestor HEAD "$REMOTE_COMMIT"; then
+              echo "The version commit is already on main; retain the lock." >&2
+              exit 1
+            else
+              ancestry_status=$?
+              [ "$ancestry_status" -eq 1 ] || { echo "Cannot verify version commit ancestry; retain the lock." >&2; exit 1; }
+            fi
             export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
             export GIT_CONFIG_VALUE_0="Authorization: Basic ${AUTH}"
             bash "$RUNNER_TEMP/release-lock.sh" release "$LOCK_OWNER"
