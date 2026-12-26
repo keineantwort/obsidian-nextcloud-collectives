@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -155,14 +155,23 @@ it('rejects both an outdated green PR and a conflict-free update that files its 
 	const runner = join(dir, 'runner');
 	mkdirSync(runner);
 	writeFileSync(join(runner, 'pr-labels.json'), '["release:fix"]');
-	const check = (base: string, head: string) =>
+	const check = (base: string, head: string, runnerTemp = runner) =>
 		run(workflowRun('pr-release-label', 'Check the release label and the changelog entry'), {
-			BASE_SHA: base, HEAD_SHA: head, RUNNER_TEMP: runner,
+			BASE_SHA: base, HEAD_SHA: head, RUNNER_TEMP: runnerTemp,
 		});
 	const before = check(originalBase, oldHead);
 	expect(before.status, before.stderr).toBe(0);
-	rmSync(join(work, 'base-CHANGELOG.md'));
-	rmSync(join(work, 'merged-CHANGELOG.md'));
+	expect(git('status', '--porcelain', '--untracked-files=all')).toBe('');
+	expect(readdirSync(runner).sort()).toEqual(['check-pr-release.mjs', 'pr-labels.json']);
+
+	const inside = join(work, 'runner');
+	mkdirSync(inside);
+	writeFileSync(join(inside, 'pr-labels.json'), '["release:fix"]');
+	const misplaced = check(originalBase, oldHead, inside);
+	expect(misplaced.status).toBe(1);
+	expect(misplaced.stderr).toContain('Temporary directory is inside the checkout.');
+	expect(readdirSync(inside).sort()).toEqual(['check-pr-release.mjs', 'pr-labels.json']);
+	rmSync(inside, { recursive: true });
 
 	git('switch', '-q', 'main');
 	writeFileSync(changelog, unreleased.replace('## Unreleased', '## 1.2.3 – 2026-12-22'));
@@ -180,4 +189,6 @@ it('rejects both an outdated green PR and a conflict-free update that files its 
 	const updated = check(version, git('rev-parse', 'HEAD'));
 	expect(updated.status).toBe(1);
 	expect(updated.stderr).toMatch(/Unreleased/);
+	expect(git('status', '--porcelain', '--untracked-files=all')).toBe('');
+	expect(readdirSync(runner).sort()).toEqual(['check-pr-release.mjs', 'pr-labels.json']);
 });

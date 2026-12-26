@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluate } from '../../scripts/ci/wait-for-checks.mjs';
 
 type Status = { context: string; status: string };
-const run = evaluate as (statuses: Status[]) => { state: string; problems?: string[]; reason?: string; soft: string[] };
+const run = evaluate as (statuses: Status[]) => { state: string; problems?: string[]; reason?: string; noRequiredChecks?: boolean; soft: string[] };
 const s = (context: string, status: string): Status => ({ context, status });
 
 describe('wait-for-checks evaluate', () => {
@@ -63,23 +63,47 @@ const version = 'fixture-version';
 const build = 'CI / build-and-test (push)';
 const integration = 'Integration (Nextcloud versions) / Nextcloud 35 (push)';
 
-function waitForVersion(statuses: Status[]) {
+function waitForVersion(statuses: Status[], afterFiveMinutes?: Status[]) {
 	const api = 'https://fixture.invalid/api';
 	const preload = `
+		let elapsed = 0;
+		const start = Date.now();
+		Date.now = () => start + elapsed;
+		globalThis.setTimeout = (callback, delay) => {
+			elapsed += delay;
+			queueMicrotask(callback);
+		};
 		globalThis.fetch = async (url) => {
 			if (url !== ${JSON.stringify(api + '/commits/' + version + '/status')}) {
 				throw new Error('Unexpected request: ' + url);
 			}
-			return Response.json({ statuses: ${JSON.stringify(statuses)} });
+			const laterStatuses = ${JSON.stringify(afterFiveMinutes ?? null)};
+			return Response.json({
+				statuses: elapsed > 300_000 && laterStatuses !== null ? laterStatuses : ${JSON.stringify(statuses)},
+			});
 		};
 	`;
 	return spawnSync(process.execPath, [
 		'--import', 'data:text/javascript,' + encodeURIComponent(preload),
 		new URL('../../scripts/ci/wait-for-checks.mjs', import.meta.url).pathname, version,
-	], { encoding: 'utf8', env: { API: api, TIMEOUT_MIN: '-1' } });
+	], { encoding: 'utf8', env: { API: api }, timeout: 5000 });
 }
 
 it('blocks on visible cancellation and accepts both green statuses on a fresh release run', () => {
+	for (const missing of [[], [s('CI / mirror-github (push)', 'success')]]) {
+		expect(run(missing)).toMatchObject({ state: 'wait', noRequiredChecks: true });
+		const absent = waitForVersion(missing);
+		expect(absent.status, absent.stderr).toBe(1);
+		expect(absent.stderr).toContain(`No required checks reported on ${version}`);
+		expect(absent.stdout.match(/Waiting for checks:/g)).toHaveLength(10);
+	}
+
+	const green = [s(build, 'success'), s(integration, 'success')];
+	const pending = waitForVersion([s(build, 'pending')], green);
+	expect(pending.status, pending.stderr).toBe(0);
+	expect(pending.stdout.match(/Waiting for checks:/g)).toHaveLength(11);
+	expect(pending.stdout).toContain(`All checks on ${version} are green.`);
+
 	const cancelled = [s(build, 'success'), s(integration, 'cancelled')];
 	expect(run(cancelled).state).toBe('wait');
 	const blocked = waitForVersion(cancelled);
@@ -87,7 +111,7 @@ it('blocks on visible cancellation and accepts both green statuses on a fresh re
 	expect(blocked.stderr).toContain(`Timeout while waiting for the checks on ${version}`);
 	expect(blocked.stderr).toContain(integration);
 
-	const restarted = waitForVersion([s(build, 'success'), s(integration, 'success')]);
+	const restarted = waitForVersion(green);
 	expect(restarted.status, restarted.stderr).toBe(0);
 	expect(restarted.stdout).toContain(`All checks on ${version} are green.`);
 });

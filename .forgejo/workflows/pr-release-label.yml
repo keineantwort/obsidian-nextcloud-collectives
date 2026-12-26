@@ -88,7 +88,12 @@ jobs:
           else
             cp scripts/check-pr-release.mjs "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
           fi
-          git show "${BASE_SHA}:CHANGELOG.md" > base-CHANGELOG.md
-          git show "${TREE}:CHANGELOG.md" > merged-CHANGELOG.md
+          TEMP_DIR=$(mktemp -d "${RUNNER_TEMP:-/tmp}/pr-changelogs.XXXXXXXX")
+          trap 'rm -f "$TEMP_DIR/base-CHANGELOG.md" "$TEMP_DIR/merged-CHANGELOG.md"; rmdir "$TEMP_DIR"' EXIT
+          case "$(cd "$TEMP_DIR" && pwd -P)/" in
+            "$(pwd -P)/"*) echo "Temporary directory is inside the checkout." >&2; exit 1 ;;
+          esac
+          git show "${BASE_SHA}:CHANGELOG.md" > "$TEMP_DIR/base-CHANGELOG.md"
+          git show "${TREE}:CHANGELOG.md" > "$TEMP_DIR/merged-CHANGELOG.md"
           node "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs" \
-            "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" base-CHANGELOG.md merged-CHANGELOG.md
+            "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" "$TEMP_DIR/base-CHANGELOG.md" "$TEMP_DIR/merged-CHANGELOG.md"
