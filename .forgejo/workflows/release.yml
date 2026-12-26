@@ -80,11 +80,12 @@ jobs:
             echo "The nearest reachable tag is ${LAST_TAG} instead of a pure x.y.z tag; treating the anchor as missing (docs/release.md)." >&2
             LAST_TAG=""
           fi
-          if [ -n "$LAST_TAG" ]; then
+          if [ -n "$LAST_TAG" ] && [ "$VERSION" = "$LAST_TAG" ]; then
             # release-prs.mjs prints the label names as a JSON array; label names are data and are passed through
             # unchanged to decideBump (ADR 0039) – never joined on commas and never split on them.
             LABELS_JSON=$(TOKEN="$FORGEJO_TOKEN" node scripts/release-prs.mjs "$LAST_TAG")
           else
+            # An unpublished version commit takes priority over later merges; their labels are collected after it.
             LABELS_JSON="[]"
           fi
           BUMP=$(node scripts/release-decision.mjs bump "$VERSION" "$LAST_TAG" "$LABELS_JSON")
