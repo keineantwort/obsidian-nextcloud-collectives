@@ -39,7 +39,7 @@ CI / build-and-test (pull_request)
 Integration (Nextcloud versions) / Nextcloud 35 (pull_request)
 ```
 
-With ONC-83 the required check of the release labels joins these (`PR release label / check (pull_request)` of `.forgejo/workflows/pr-release-label.yml`; added to the branch protection **after** the merge of ONC-83, because the check appears on `main` only then).
+The required checks also include `PR release label / check (pull_request)` from `.forgejo/workflows/pr-release-label.yml`. The `main` rule has `block_on_outdated_branch` enabled for administrators too. A base update alone does not start a new check: update an outdated pull request branch and rerun its checks before merging.
 
 Not required: the `latest` job (may be red), `CI / mirror-github` (runs only after the merge and stays "pending" on a pull request) and the PR preview (`preview.yml`, [ADR 0035](adr/0035-pr-preview-with-manual-acceptance.md)), which must never block a merge. Because the check is required, `integration.yml` has no paths filter; it reports on every pull request.
 

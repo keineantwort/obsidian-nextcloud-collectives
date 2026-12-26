@@ -14,6 +14,7 @@ export function evaluate(statuses) {
 	const required = statuses.filter((s) => REQUIRED.includes(s.context));
 	const failed = required.filter((s) => s.status === 'failure' || s.status === 'error');
 	if (failed.length > 0) return { state: 'failed', problems: failed.map((s) => s.context), soft: [] };
+	if (required.length === 0) return { state: 'wait', reason: 'no required checks reported yet', noRequiredChecks: true, soft: [] };
 	for (const context of REQUIRED) {
 		const matches = required.filter((s) => s.context === context);
 		if (matches.length !== 1 || matches[0].status !== 'success') {
@@ -52,8 +53,8 @@ async function main() {
 			console.log(`All checks on ${sha} are green.`);
 			return;
 		}
-		if (result.reason.startsWith('no checks') && Date.now() > appearBy) {
-			console.error(`No checks reported on ${sha} after the waiting time; refusing to release an unchecked commit.`);
+		if (result.noRequiredChecks && Date.now() >= appearBy) {
+			console.error(`No required checks reported on ${sha} after the waiting time; refusing to release an unchecked commit.`);
 			process.exit(1);
 		}
 		if (Date.now() > deadline) {
