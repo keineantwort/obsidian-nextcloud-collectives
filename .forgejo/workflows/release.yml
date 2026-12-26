@@ -93,12 +93,15 @@ jobs:
           # A failed check leaves the lock in place and the run stops; no repair is attempted.
           verify_existing() {
             local commit="$1" version="$2"
-            git checkout --detach "$commit"
-            npm ci --prefer-offline --no-audit --no-fund
-            npm run build
-            node scripts/release-notes.mjs "$version" "$commit" > release.json
+            (
+              unset FORGEJO_TOKEN MIRROR_TOKEN
+              git checkout --detach "$commit"
+              npm ci --prefer-offline --no-audit --no-fund
+              npm run build
+              node scripts/release-notes.mjs "$version" "$commit" > release.json
+            )
             VERSION="$version" PUBLISH_COMMIT="$commit" VERIFY_FILES=1 node "$RUNNER_TEMP/check-publication.mjs"
-            git checkout --detach "$BASE_COMMIT"
+            ( unset FORGEJO_TOKEN MIRROR_TOKEN; git checkout --detach "$BASE_COMMIT" )
           }
           # Anchor: the nearest reachable pure x.y.z tag. Without one decideBump fails with an explanation.
           LAST_TAG=$(git describe --tags --abbrev=0 --match '[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
