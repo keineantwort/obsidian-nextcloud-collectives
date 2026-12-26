@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,18 +28,47 @@ def step(workflow: str, name: str) -> str:
     return re.sub(r'^ {10}', '', found.group(1), flags=re.M)
 
 
+def require_complete_history(events: list[tuple[str, str, str]], version: str) -> None:
+    for job in ('build-and-test', 'Nextcloud 35'):
+        states = [state for name, state, commit in events if name == job and commit == version]
+        if states != ['created', 'success']:
+            raise PermissionError(f'unverified simulated history for {job}')
+
+
+def require_unchanged_history(events: list[tuple[str, str, str]], checked: tuple[tuple[str, str, str], ...]) -> None:
+    if tuple(events) != checked:
+        raise PermissionError('simulated mandatory job history changed during publication')
+
+
+def expect_model_refusal(check: Callable[[], None], reason: str) -> None:
+    try:
+        check()
+    except PermissionError as error:
+        assert reason in str(error), str(error)
+    else:
+        raise AssertionError(f'model accepted: {reason}')
+
+
+def run_step(name: str, work: Path, env: dict[str, str], *, expected_error: str | None = None) -> None:
+    args = ['bash', '-euo', 'pipefail', '-c', step('release.yml', name)]
+    if expected_error is None:
+        run(args, work, env)
+        return
+    result = subprocess.run(args, cwd=work, env=env, text=True, capture_output=True)
+    assert result.returncode == 1 and expected_error in result.stderr, result.stderr
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix='.onc96-simulation-', dir=ROOT) as temp:
         base = Path(temp)
         work, store, tools = base / 'work', base / 'targets', base / 'bin'
         work.mkdir(); store.mkdir(); tools.mkdir()
-        env = os.environ.copy()
-        for key in ('FORGEJO_TOKEN', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_NAME'):
-            env.pop(key, None)
-        env.update({'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_ALLOW_PROTOCOL': 'file',
-                    'GIT_AUTHOR_NAME': 'Simulation', 'GIT_COMMITTER_NAME': 'Simulation',
-                    'GIT_AUTHOR_EMAIL': 'fixture@example.invalid', 'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
-                    'TMPDIR': temp, 'SIM_ROOT': str(store), 'SIM_LOCK': 'owner', 'PATH': f'{tools}:{env["PATH"]}'})
+        env = {'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_ALLOW_PROTOCOL': 'file',
+               'GIT_AUTHOR_NAME': 'Simulation', 'GIT_COMMITTER_NAME': 'Simulation',
+               'GIT_AUTHOR_EMAIL': 'fixture@example.invalid', 'GIT_COMMITTER_EMAIL': 'fixture@example.invalid',
+               'TMPDIR': temp, 'SIM_ROOT': str(store), 'SIM_LOCK': 'owner', 'PATH': f'{tools}:{os.environ["PATH"]}',
+               'npm_config_cache': str(base / 'npm-cache'), 'npm_config_offline': 'true',
+               'npm_config_userconfig': '/dev/null', 'npm_config_update_notifier': 'false'}
         archive = subprocess.Popen(['git', 'archive', 'HEAD'], cwd=ROOT, env=env, stdout=subprocess.PIPE)
         assert archive.stdout is not None
         subprocess.run(['tar', '-xf', '-', '-C', str(work)], stdin=archive.stdout, check=True, env=env)
@@ -62,16 +92,10 @@ def main() -> None:
             event_log.append((job, state, version_commit))
         for job in ('build-and-test', 'Nextcloud 35'):
             record(job, 'created', 'owner')
-            record(job, 'success', 'owner')
-        try:
-            record('build-and-test', 'cancelled', 'rival')
-            raise AssertionError('competing job modification accepted')
-        except PermissionError:
-            pass
-        if any([e[1] for e in event_log if e[0] == job] != ['created', 'success'] for job in ('build-and-test', 'Nextcloud 35')):
-            raise RuntimeError('incomplete simulated job history')
-        # The simulator alone controls these in-memory events and local target writes during the session.
-        checked_history = tuple(event_log)
+        expect_model_refusal(
+            lambda: record('build-and-test', 'cancelled', 'rival'),
+            'simulated competing job modification refused',
+        )
         env.update({'PUBLISH_COMMIT': version_commit, 'VERSION': '0.6.0', 'FORGEJO_TOKEN': 'fixture', 'TOKEN': 'fixture',
                     'API': 'https://forgejo.home.msc.wtf/api/v1/repos/keineantwort.de/nextcloud-collectives',
                     'REPO': 'fixture/mirror', 'SIM_WORK': str(work)})
@@ -107,6 +131,8 @@ else:
     if target=='forgejo': src=next(x for x in args if x.startswith('attachment=@')).split('@',1)[1].split(';',1)[0]
     else: src=args[args.index('--data-binary')+1][1:]
     shutil.copyfile(src,dir/name)
+with (root/'writes.jsonl').open('a') as log:
+    print(json.dumps([target, 'release' if url.endswith('/releases') else name]), file=log)
 ''')
         curl.chmod(0o755)
         for target in ('forgejo.git', 'github.git'):
@@ -115,10 +141,6 @@ else:
         run(['git', 'config', f'url.{store / "github.git"}.insteadOf', 'https://github.com/fixture/mirror.git'], work, env)
         run(['git', 'config', f'url.{store / "forgejo.git"}.insteadOf', 'https://forgejo.home.msc.wtf/keineantwort.de/nextcloud-collectives.git'], work, env)
         env.update({'RUNNER_TEMP': temp, 'GITHUB_ENV': str(base / 'github-env')})
-        run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Acquire publisher lock')], work, env)
-        lock_line = (base / 'github-env').read_text().strip()
-        assert lock_line.startswith('LOCK_OWNER=')
-        env['LOCK_OWNER'] = lock_line.split('=', 1)[1]
         run(['git', 'switch', '-qc', 'simulated-pr'], work, env)
         changelog.write_text(changelog.read_text().replace('## 0.6.0', '## Unreleased\n\n- Simulated merge M.\n\n## 0.6.0', 1))
         css = work / 'styles.css'
@@ -129,11 +151,33 @@ else:
         run(['git', 'merge', '-q', '--no-ff', 'simulated-pr', '-m', "Merge pull request 'M' (#1) from simulated-pr into main"], work, env)
         merge_commit = run(['git', 'rev-parse', 'HEAD'], work, env, capture=True)
         env['SIM_MERGE'] = merge_commit
+        run(['git', 'remote', 'add', 'origin', str(store / 'forgejo.git')], work, env)
+        run(['git', 'push', '-q', 'origin', merge_commit + ':refs/heads/main'], work, env)
+        # The merge lands while both simulated checks are pending. Their evidence stays bound to V.
+        assert [state for _, state, _ in event_log] == ['created', 'created']
+        for job in ('build-and-test', 'Nextcloud 35'):
+            record(job, 'success', 'owner')
+        checked_history = tuple(event_log)
+        # Within this single modeled attempt the latest snapshot hides an earlier cancellation.
+        hidden_cancel = event_log.copy()
+        hidden_cancel.insert(2, ('build-and-test', 'cancelled', version_commit))
+        assert hidden_cancel[-2:] == event_log[-2:]
+        expect_model_refusal(lambda: require_complete_history(hidden_cancel, version_commit), 'build-and-test')
+        expect_model_refusal(lambda: require_complete_history(event_log[1:], version_commit), 'build-and-test')
+        require_complete_history(event_log, version_commit)
+
+        # The real workflow stops here. Only the isolated fixture exercises individual downstream steps.
+        run_step('Stop while release safety is unverified', work, env, expected_error='Release blocked:')
+        assert not list(store.glob('*/release.json')) and not (store / 'writes.jsonl').exists()
+        for target in ('forgejo.git', 'github.git'):
+            assert not run(['git', '--git-dir', str(store / target), 'for-each-ref',
+                            'refs/tags', 'refs/heads/onc-release-lock'], work, env, capture=True)
+        run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Acquire publisher lock')], work, env)
+        lock_line = (base / 'github-env').read_text().strip()
+        assert lock_line.startswith('LOCK_OWNER=')
+        env['LOCK_OWNER'] = lock_line.split('=', 1)[1]
         decision = json.loads(run(['node', 'scripts/release-decision.mjs', 'bump', '0.6.0', '0.5.0', '["release:minor"]'], work, env, capture=True))
         assert decision['action'] == 'publish' and decision['versionCommit'] == version_commit
-        run(['git', 'init', '--bare', '-q', str(store / 'origin.git')], work, env)
-        run(['git', 'remote', 'add', 'origin', str(store / 'origin.git')], work, env)
-        run(['git', 'push', '-q', 'origin', merge_commit + ':refs/heads/main'], work, env)
         rival_git = subprocess.run(['git', 'push', 'origin', version_commit + ':refs/heads/rival'], cwd=work, env=env | {'SIM_LOCK': 'rival'}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert rival_git.returncode == 71
         neutral_env = env.copy()
@@ -143,7 +187,8 @@ else:
         run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Prepare the release description')], work, neutral_env)
         no_network = base / 'no-network.mjs'
         no_network.write_text("globalThis.fetch = async () => { throw Error('network forbidden in simulation'); };\n")
-        build_env = neutral_env | {'NODE_OPTIONS': '--import=' + no_network.as_uri()}
+        # Unit-test Git subprocesses use their own environment and local repositories.
+        build_env = neutral_env | {'PATH': os.environ['PATH'], 'NODE_OPTIONS': '--import=' + no_network.as_uri()}
         run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Build, lint and test')], work, build_env)
         run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Verify release files')], work, env)
         notes = json.loads((work / 'release.json').read_text())
@@ -152,23 +197,8 @@ else:
         rival_env = env | {'SIM_LOCK': 'rival'}
         rival = subprocess.run(['curl', '-X', 'POST', env['API'] + '/releases'], cwd=work, env=rival_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         assert rival.returncode == 71 and not (store / 'forgejo' / 'release.json').exists()
-        for name in ('Create Forgejo tag and release and upload the files', 'Create GitHub release and upload the files'):
-            run(['bash', '-euo', 'pipefail', '-c', step('release.yml', name)], work, env)
-        for target in ('forgejo', 'github'):
-            assert json.loads((store / target / 'release.json').read_text()) == notes
-            assert run(['git', '--git-dir', str(store / (target + '.git')), 'rev-parse', 'refs/tags/0.6.0'], work, env, capture=True) == version_commit
-            for filename in ('main.js', 'manifest.json', 'styles.css'):
-                assert (store / target / filename).read_bytes() == (work / filename).read_bytes()
-        # Concurrent target and job changes remain refused after both uploads and before final verification.
-        rival_upload = subprocess.run(['curl', '-X', 'POST', env['API'] + '/releases'], cwd=work, env=rival_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        assert rival_upload.returncode == 71
-        try:
-            record('Nextcloud 35', 'cancelled', 'rival')
-            raise AssertionError('competing job modification accepted')
-        except PermissionError:
-            pass
         preload = base / 'fake-fetch.mjs'
-        preload.write_text(r'''import { readFileSync, statSync } from 'node:fs';
+        preload.write_text(r'''import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 const root = process.env.SIM_ROOT;
@@ -182,10 +212,12 @@ globalThis.fetch = async (input) => {
   const dir = join(root, target);
   if (forgejo && u.pathname.endsWith('/pulls')) return Response.json([{ number: 1, merged: true, merge_commit_sha: process.env.SIM_MERGE, labels: [{ name: 'release:minor' }] }]);
   if (u.pathname.includes('/git/ref/tags/') || u.pathname.includes('/git/refs/tags/')) {
+    if (!existsSync(join(dir, 'release.json'))) return new Response(null, { status: 404 });
     const sha = execFileSync('git', ['--git-dir', join(root, `${target}.git`), 'rev-parse', 'refs/tags/0.6.0'], { encoding: 'utf8' }).trim();
     return Response.json({ object: { type: 'commit', sha } });
   }
   if (u.pathname.includes('/releases/tags/')) {
+    if (!existsSync(join(dir, 'release.json'))) return new Response(null, { status: 404 });
     const release = JSON.parse(readFileSync(join(dir, 'release.json'), 'utf8'));
     release.draft = false; release.prerelease = false;
     release.assets = files.map((name, i) => ({ id: i + 1, name, size: statSync(join(dir, name)).size, browser_download_url: `https://forgejo.home.msc.wtf/attachments/${name}` }));
@@ -201,6 +233,47 @@ globalThis.fetch = async (input) => {
         shutil.copyfile(ROOT / 'scripts/ci/check-publication.mjs', base / 'check-publication.mjs')
         verify_env = env | {'NODE_OPTIONS': '--import=' + preload.as_uri(), 'RUNNER_TEMP': temp,
                             'MIRROR_REPO': 'fixture/mirror', 'MIRROR_TOKEN': 'fixture'}
+        writes = store / 'writes.jsonl'
+        run_step('Create Forgejo tag and release and upload the files', work, env)
+        first_target_writes = writes.read_bytes()
+
+        expect_model_refusal(
+            lambda: record('Nextcloud 35', 'restarted', 'rival'),
+            'simulated competing job modification refused',
+        )
+        restarted = event_log + [('Nextcloud 35', 'restarted', version_commit),
+                                 ('Nextcloud 35', 'success', version_commit)]
+        expect_model_refusal(
+            lambda: require_unchanged_history(restarted, checked_history),
+            'history changed during publication',
+        )
+        for url in (env['API'] + '/releases', 'https://api.github.com/repos/fixture/mirror/releases'):
+            result = subprocess.run(['curl', '-X', 'POST', url], cwd=work, env=rival_env, capture_output=True)
+            assert result.returncode == 71
+        assert writes.read_bytes() == first_target_writes
+
+        # A fresh decision sees V on Forgejo and no corresponding publication on GitHub.
+        partial_env = verify_env | {'GITHUB_EVENT_NAME': 'schedule', 'GITHUB_OUTPUT': str(base / 'partial-output')}
+        run_step('Decide whether to release this version', work, partial_env,
+                 expected_error='Publication differs between Forgejo and GitHub')
+        assert not any(line.startswith('action=') for line in (base / 'partial-output').read_text().splitlines())
+        assert not (store / 'github' / 'release.json').exists()
+        assert writes.read_bytes() == first_target_writes
+        remote_lock = run(['git', '--git-dir', str(store / 'forgejo.git'), 'rev-parse',
+                           'refs/heads/onc-release-lock'], work, env, capture=True)
+        assert remote_lock == env['LOCK_OWNER']
+
+        require_unchanged_history(event_log, checked_history)
+        run_step('Create GitHub release and upload the files', work, env)
+        expected_writes = [[target, item] for target in ('forgejo', 'github')
+                           for item in ('release', 'main.js', 'manifest.json', 'styles.css')]
+        assert [json.loads(line) for line in writes.read_text().splitlines()] == expected_writes
+        for target in ('forgejo', 'github'):
+            assert json.loads((store / target / 'release.json').read_text()) == notes
+            assert run(['git', '--git-dir', str(store / (target + '.git')), 'rev-parse',
+                        'refs/tags/0.6.0'], work, env, capture=True) == version_commit
+            for filename in ('main.js', 'manifest.json', 'styles.css'):
+                assert (store / target / filename).read_bytes() == (work / filename).read_bytes()
         run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Verify published version on both targets')], work, verify_env)
         run(['bash', '-euo', 'pipefail', '-c', step('release.yml', 'Refresh main after publication')], work, env)
         assert tuple(event_log) == checked_history
@@ -217,7 +290,8 @@ globalThis.fetch = async (input) => {
         following = json.loads(run(['node', 'scripts/release-decision.mjs', 'bump', '0.6.0', '0.6.0', labels], work, env, capture=True))
         assert following['action'] == 'bump' and following['version'] == '0.7.0'
         print('PASS: V uploaded once per local target, V tags/notes/files match, and M selects 0.7.0.')
-        print('SIMULATED: complete append-only job events and exclusive control of local targets; not production evidence.')
+        print('PASS: workflow safety hold stops before writes; a partial publication blocks a fresh decision.')
+        print('MODEL ONLY: hidden cancellation, missing history, job restart and competing writes are refused.')
 
 
 if __name__ == '__main__':
