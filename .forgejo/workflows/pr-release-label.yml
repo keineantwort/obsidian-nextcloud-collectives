@@ -59,7 +59,27 @@ jobs:
       - name: Check the release label and the changelog entry
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            if ! printf '%s\n' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "Invalid pull request commit SHA." >&2
+              exit 1
+            fi
+          done
+          git fetch --no-tags origin refs/heads/main
+          if [ "$(git rev-parse FETCH_HEAD)" != "$BASE_SHA" ]; then
+            echo "The pull request base is outdated; update the branch and rerun this check." >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
+            echo "The pull request branch is outdated; update it from main." >&2
+            exit 1
+          fi
+          if ! TREE=$(git merge-tree --write-tree "$BASE_SHA" "$HEAD_SHA"); then
+            echo "Cannot form the merge candidate; resolve the merge conflicts." >&2
+            exit 1
+          fi
           # Trusted source first: the checker of the base revision. Bootstrap: while the base branch does not have
           # the checker yet – the first pull request that introduces it – fall back to the copy in the checkout.
           # Both paths run only here, in this step without a token; the workflow token exists solely in the API step.
@@ -68,6 +88,12 @@ jobs:
           else
             cp scripts/check-pr-release.mjs "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs"
           fi
-          git show "${BASE_SHA}:CHANGELOG.md" > base-CHANGELOG.md
+          TEMP_DIR=$(mktemp -d "${RUNNER_TEMP:-/tmp}/pr-changelogs.XXXXXXXX")
+          trap 'rm -f "$TEMP_DIR/base-CHANGELOG.md" "$TEMP_DIR/merged-CHANGELOG.md"; rmdir "$TEMP_DIR"' EXIT
+          case "$(cd "$TEMP_DIR" && pwd -P)/" in
+            "$(pwd -P)/"*) echo "Temporary directory is inside the checkout." >&2; exit 1 ;;
+          esac
+          git show "${BASE_SHA}:CHANGELOG.md" > "$TEMP_DIR/base-CHANGELOG.md"
+          git show "${TREE}:CHANGELOG.md" > "$TEMP_DIR/merged-CHANGELOG.md"
           node "${RUNNER_TEMP:-/tmp}/check-pr-release.mjs" \
-            "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" base-CHANGELOG.md CHANGELOG.md
+            "$(cat "${RUNNER_TEMP:-/tmp}/pr-labels.json")" "$TEMP_DIR/base-CHANGELOG.md" "$TEMP_DIR/merged-CHANGELOG.md"

@@ -180,6 +180,10 @@ jobs:
           TOKEN: ${{ github.token }}
         run: node scripts/ci/wait-for-checks.mjs "${PUBLISH_COMMIT}"
 
+      - name: Check out the version commit
+        if: steps.decide.outputs.action == 'release'
+        run: git checkout --detach "${PUBLISH_COMMIT}"
+
       # The npm cache needs the cache server of the runner (docs/ci-runner.md); without it the step only warns.
       - uses: actions/cache@v4
         if: steps.decide.outputs.action == 'release'

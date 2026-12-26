@@ -1,28 +1,27 @@
-// Waits until the other workflows on a commit (CI, integration tests, mirror) are finished and fails if one of them failed,
+// Waits for the required build and Nextcloud 35 statuses on a commit and fails if either failed,
 // so that a release is not built from a state whose merge checks are still running or red. Used by
 // .forgejo/workflows/release.yml. Usage: node scripts/ci/wait-for-checks.mjs <commit>
 // Environment: API (repository API URL), TOKEN (read access), optional TIMEOUT_MIN (default 60), APPEAR_MIN (default 5).
 import { pathToFileURL } from 'node:url';
 
-const OWN = /^Release \//; // this workflow, pending itself
-const PULL_REQUEST = /\(pull_request\)$/;
-const SOFT = /latest|mirror-github/; // may be red (early warning) or is not needed for the release files
-const PENDING = new Set(['pending', 'running', 'queued']);
+const REQUIRED = ['CI / build-and-test (push)', 'Integration (Nextcloud versions) / Nextcloud 35 (push)'];
 
 /**
  * Decides from the commit statuses (`{ context, status }`): `wait` (checks missing or still pending), `failed` (a hard
- * check is red) or `done`. `problems` names the failed checks; `soft` the failed ones that do not block.
+ * check is red) or `done`. `problems` names the failed checks.
  */
 export function evaluate(statuses) {
-	const relevant = statuses.filter((s) => !OWN.test(s.context) && !PULL_REQUEST.test(s.context));
-	const hard = relevant.filter((s) => !SOFT.test(s.context));
-	const failed = hard.filter((s) => s.status === 'failure' || s.status === 'error');
-	const soft = relevant.filter((s) => SOFT.test(s.context) && (s.status === 'failure' || s.status === 'error')).map((s) => s.context);
-	if (failed.length > 0) return { state: 'failed', problems: failed.map((s) => s.context), soft };
-	if (hard.length === 0) return { state: 'wait', reason: 'no checks reported yet', soft };
-	const pending = relevant.filter((s) => PENDING.has(s.status));
-	if (pending.length > 0) return { state: 'wait', reason: `pending: ${pending.map((s) => s.context).join(', ')}`, soft };
-	return { state: 'done', soft };
+	const required = statuses.filter((s) => REQUIRED.includes(s.context));
+	const failed = required.filter((s) => s.status === 'failure' || s.status === 'error');
+	if (failed.length > 0) return { state: 'failed', problems: failed.map((s) => s.context), soft: [] };
+	if (required.length === 0) return { state: 'wait', reason: 'no required checks reported yet', noRequiredChecks: true, soft: [] };
+	for (const context of REQUIRED) {
+		const matches = required.filter((s) => s.context === context);
+		if (matches.length !== 1 || matches[0].status !== 'success') {
+			return { state: 'wait', reason: `required check missing or not successful: ${context}`, soft: [] };
+		}
+	}
+	return { state: 'done', soft: [] };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,8 +53,8 @@ async function main() {
 			console.log(`All checks on ${sha} are green.`);
 			return;
 		}
-		if (result.reason.startsWith('no checks') && Date.now() > appearBy) {
-			console.error(`No checks reported on ${sha} after the waiting time; refusing to release an unchecked commit.`);
+		if (result.noRequiredChecks && Date.now() >= appearBy) {
+			console.error(`No required checks reported on ${sha} after the waiting time; refusing to release an unchecked commit.`);
 			process.exit(1);
 		}
 		if (Date.now() > deadline) {
